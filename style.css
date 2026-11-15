@@ -170,3 +170,6 @@ select:focus-visible { outline: 3px solid #b77716; outline-offset: 2px; }
   .empty { padding: 10px 12px 22px; }
   .station-art { max-width: 330px; }
 }
+
+#schedule-month-control { display: grid; gap: 5px; }
+#schedule-month { width: 100%; min-width: 0; }

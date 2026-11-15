@@ -41,7 +41,7 @@ function sheetRows(sheet) {
   return [...rows.entries()].sort((a,b) => a[0]-b[0]);
 }
 
-export function readSchedule(data) {
+export function readSchedules(data) {
   const workbook = readWorkbook(data), results = [];
   for (const name of workbook.SheetNames) {
     const rows = sheetRows(workbook.Sheets[name]), headers = [], periods = new Set();
@@ -64,12 +64,9 @@ export function readSchedule(data) {
       const end = headers[block+1]?.index ?? rows.length;
       for (const [row,cells] of rows.slice(index+1,end)) {
         const person = (cells.get(days[0][0]-1) ?? '').replace(/\s/g,'');
-        if (!person || ['星期','姓名','日期'].includes(person)) continue;
+        if (!person || ['星期','姓名','日期','段替班'].includes(person)) continue;
         const shifts = days.map(([col,day])=>({day,shift:cells.get(col) ?? ''}));
-        if (person === '段替班') {
-          if (shifts.some(d=>d.shift.includes('夜'))) throw new Error(`第 ${row+1} 列段替班有夜班，請先補上實際人員姓名。`);
-          continue;
-        }
+        if (/\d{1,2}[:：]\d{2}[~～–－-]\d{1,2}[:：]\d{2}/.test(person) && shifts.every(d=>!d.shift)) continue;
         if (seen.has(person)) throw new Error(`「${person}」重複出現在班表，請確認後重新匯入。`);
         seen.add(person);
         people.push({name:person,sourceRow:row+1,days:shifts});
@@ -78,7 +75,13 @@ export function readSchedule(data) {
     if (!people.length) throw new Error('找到日期欄，但未找到人員姓名。');
     results.push({year,month,sheet:name,people,warnings});
   }
-  if (results.length !== 1) throw new Error('請使用只有一張有效班表的Excel；目前找不到班表或有多張有效班表。');
+  if (!results.length) throw new Error('找不到有效班表，請確認年月標題與日期欄。');
+  return results;
+}
+
+export function readSchedule(data) {
+  const results = readSchedules(data);
+  if (results.length !== 1) throw new Error('檔案有多張有效班表，請選擇要處理的月份。');
   return results[0];
 }
 
@@ -86,6 +89,10 @@ export function validateEmployees(people) {
   if (!Array.isArray(people) || !people.length || people.some(p=>!p.name || !p.title || !/^\d{7}$/.test(p.code) || (p.nightRole != null && !Object.hasOwn(NIGHT_TIMES,p.nightRole))) ||
       new Set(people.map(p=>p.name)).size !== people.length || new Set(people.map(p=>p.code)).size !== people.length)
     throw new Error('名冊需有姓名、職稱、7碼員工代號，且姓名及代號不能重複。');
+  const names = new Set(people.map(p=>p.name));
+  const aliases = people.map(p=>p.scheduleAlias).filter(alias=>alias != null);
+  if (aliases.some(alias=>typeof alias !== 'string' || !alias || /\s/.test(alias) || names.has(alias)) || new Set(aliases).size !== aliases.length)
+    throw new Error('班表姓名別稱不得有空白、重複或與名冊姓名相同。');
   return people;
 }
 
@@ -99,6 +106,7 @@ export function readEmployees(data) {
       if (!cells.get(0)) continue;
       const person = {name:cells.get(0),title:cells.get(1),code:cells.get(2)};
       if (cells.get(3)) person.nightRole = cells.get(3);
+      if (rows[header][1].get(4) === '班表姓名別稱' && cells.get(4)) person.scheduleAlias = cells.get(4).replace(/\s/g,'');
       people.push(person);
     }
   }

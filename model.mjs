@@ -25,17 +25,24 @@ export function classifyShift(raw) {
 export function buildReports(schedule, employees) {
   const source = new Map(schedule.people.map(person => [person.name, person]));
   const known = new Set(employees.map(person => person.name));
+  const matchedAliases = new Set();
   const reports = employees.map(employee => {
-    const person = source.get(employee.name);
+    const exact = source.get(employee.name);
+    const aliasName = employee.scheduleAlias;
+    const alias = aliasName && !known.has(aliasName) ? source.get(aliasName) : undefined;
+    if (alias) matchedAliases.add(aliasName);
+    if (exact && alias) return {...employee, nights:[], issues:[], present:true, total:0, status:'review',
+      nameConflict: `班表同時列出「${employee.name}」與「${aliasName}」，請核對後保留一列再匯入。`};
+    const person = exact ?? alias;
     const role = employee.title === '副站長' ? 'deputy' : Object.hasOwn(NIGHT_TIMES, employee.nightRole) ? employee.nightRole : 'regular';
     const nights = person?.days.filter(item => classifyShift(item.shift) === 'night')
       .map(item => ({...item, role})) ?? [];
     const issues = person?.days.filter(item => classifyShift(item.shift) === 'review') ?? [];
-    return {...employee, nights, issues, present: !!person, total: nights.length * NIGHT_AMOUNT,
+    return {...employee, ...(alias ? {sourceName:aliasName} : {}), nights, issues, present: !!person, total: nights.length * NIGHT_AMOUNT,
       status: !person ? 'missing' : issues.length ? 'review' : nights.length ? 'ready' : 'none'};
   });
   for (const person of schedule.people) {
-    if (!known.has(person.name)) {
+    if (!known.has(person.name) && !matchedAliases.has(person.name)) {
       reports.push({name: person.name, title: '', code: '', nights: person.days.filter(item => classifyShift(item.shift) === 'night'),
         issues: [], present: true, total: 0, status: 'unknown'});
     }

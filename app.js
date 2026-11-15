@@ -1,11 +1,12 @@
 import {buildReports, pageChunks, NIGHT_AMOUNT, NIGHT_TIMES, NIGHT_LABELS, FORM_WORK_TYPES, FORM_NOTES} from './model.mjs';
-import {readSchedule, readEmployees, validateEmployees, createExportWorkbook, serializeExportWorkbook} from './spreadsheet.mjs';
+import {readSchedules, readEmployees, validateEmployees, createExportWorkbook, serializeExportWorkbook} from './spreadsheet.mjs';
 
 const $ = id => document.getElementById(id);
 const escape = text => String(text).replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 const money = value => value.toLocaleString('zh-TW');
 const statusLabel = {ready:'可列印', none:'無夜班', missing:'無班表資料', review:'待核對', unknown:'未建檔'};
 let catTimer;
+let importedSchedules = [], importedFileName = '';
 let employees = [], schedule = null, reports = [], selected = new Set(), activeName = '', importVersion = 0;
 
 function setScheduleEnabled(enabled) {
@@ -48,6 +49,10 @@ $('theme-toggle').addEventListener('click', () => {
 });
 
 function reset() {
+  importedSchedules = [];
+  importedFileName = '';
+  $('schedule-month').replaceChildren();
+  $('schedule-month-control').hidden = true;
   schedule = null; reports = []; selected.clear(); activeName = '';
   setCatConfused(false);
   $('workspace').hidden = true; $('empty').hidden = false;
@@ -83,10 +88,11 @@ function showPerson(name) {
   if (!person) return;
   $('preview-name').textContent = `${person.name}的請領表`;
   $('preview-note').textContent = person.status === 'ready' ? `${person.nights.length} 次夜班 · ${money(person.total)} 元 · 姓名簽章欄留白` : statusLabel[person.status];
+  if (person.sourceName) $('preview-note').textContent += ` · 班表原名：${person.sourceName}`;
   $('print-person').disabled = person.status !== 'ready';
   $('person-message').hidden = person.status === 'ready';
   const messages = {none:'這位人員在本月班表沒有夜班，不產生請領表。', missing:'本月班表未列出這位人員，無法判斷夜班，不會產生請領表。', unknown:'名冊沒有這位人員的職稱與代號。請先更新 employees.json，再重新開啟並匯入班表。', review:'以下內容無法確定實際夜間出勤，請修正來源班表後重新匯入：'};
-  $('person-message').innerHTML = escape(messages[person.status] ?? '') + (person.issues.length ? `<ul class="issue-list">${person.issues.map(item => `<li>${schedule.month}月${item.day}日：${escape(item.shift)}</li>`).join('')}</ul>` : '');
+  $('person-message').innerHTML = escape(person.nameConflict ?? messages[person.status] ?? '') + (person.issues.length ? `<ul class="issue-list">${person.issues.map(item => `<li>${schedule.month}月${item.day}日：${escape(item.shift)}</li>`).join('')}</ul>` : '');
   $('preview').innerHTML = person.status === 'ready' ? pageChunks(person.nights).map((days,index,array) => `<div class="preview-sheet-box">${formHtml(person,days,index,array.length)}</div>`).join('') : '';
   renderNightEditor(person);
   sizePreview();
@@ -148,6 +154,34 @@ function printReports(names) {
   window.print();
 }
 
+function showSchedule(data) {
+  $('print-area').replaceChildren();
+  schedule = data;
+  reports = buildReports(schedule, employees);
+  selected = new Set(reports.filter(person => person.status === 'ready').map(person => person.name));
+  $('empty').hidden = true; $('workspace').hidden = false; $('search').value = '';
+  $('period-title').textContent = `${schedule.year-1911} 年 ${schedule.month} 月夜點費`;
+  const ready = reports.filter(person => person.status === 'ready');
+  const nights = ready.reduce((sum,person) => sum+person.nights.length,0);
+  const incomplete = reports.filter(person => ['review','unknown'].includes(person.status));
+  $('summary').textContent = `${schedule.people.length} 人排班 · ${ready.length} 人可列印 · ${nights} 次夜班 · ${money(nights*NIGHT_AMOUNT)} 元${incomplete.length?'（另有待核對資料）':''}`;
+  const warnings = [...schedule.warnings];
+
+  if (incomplete.length) warnings.unshift(`待核對／未建檔：${incomplete.map(person => person.name).join('、')}。這些人員尚未納入金額及列印。`);
+  $('warnings').hidden = !warnings.length;
+  $('warnings').textContent = warnings.join(' ');
+  $('file-state').textContent = `${importedFileName} · ${schedule.year-1911}年${schedule.month}月 · 已匯入`;
+  $('excluded-people').open = false;
+  $('night-editor').open = false;
+  renderPeople();
+  showPerson(ready[0]?.name ?? reports[0].name);
+}
+
+$('schedule-month').addEventListener('change', event => {
+  const data = importedSchedules[event.target.value];
+  if (data) showSchedule(data);
+});
+
 $('schedule-file').addEventListener('change', async event => {
   const version = ++importVersion;
   const file = event.target.files[0];
@@ -158,27 +192,22 @@ $('schedule-file').addEventListener('change', async event => {
     if (!file.name.toLowerCase().endsWith('.xlsx')) throw new Error('請使用 .xlsx 檔案，舊版 .xls 請先另存新檔。');
     if (file.size > 10 * 1024 * 1024) throw new Error('班表超過 10 MB，請使用較小的檔案。');
     if (!employees.length) throw new Error('人員名冊尚未載入。請重新整理頁面後再試。');
-    const data = readSchedule(await file.arrayBuffer());
+    const data = readSchedules(await file.arrayBuffer());
     if (version !== importVersion) return;
-    schedule = data;
-    reports = buildReports(schedule, employees);
-    selected = new Set(reports.filter(person => person.status === 'ready').map(person => person.name));
-    $('empty').hidden = true; $('workspace').hidden = false; $('search').value = '';
-    $('period-title').textContent = `${schedule.year-1911} 年 ${schedule.month} 月夜點費`;
-    const ready = reports.filter(person => person.status === 'ready');
-    const nights = ready.reduce((sum,person) => sum+person.nights.length,0);
-    const incomplete = reports.filter(person => ['review','unknown'].includes(person.status));
-    $('summary').textContent = `${schedule.people.length} 人排班 · ${ready.length} 人可列印 · ${nights} 次夜班 · ${money(nights*NIGHT_AMOUNT)} 元${incomplete.length?'（另有待核對資料）':''}`;
-    const warnings = [...schedule.warnings];
-
-    if (incomplete.length) warnings.unshift(`待核對／未建檔：${incomplete.map(person => person.name).join('、')}。這些人員尚未納入金額及列印。`);
-    $('warnings').hidden = !warnings.length;
-    $('warnings').textContent = warnings.join(' ');
-    $('file-state').textContent = `${file.name} · ${schedule.year-1911}年${schedule.month}月 · 已匯入`;
-    $('excluded-people').open = false;
-    $('night-editor').open = false;
-    renderPeople();
-    showPerson(ready[0]?.name ?? reports[0].name);
+    importedSchedules = data;
+    importedFileName = file.name;
+    if (data.length === 1) {
+      showSchedule(data[0]);
+    } else {
+      const picker = $('schedule-month');
+      const prompt = new Option('請選擇要處理的月份', '');
+      prompt.disabled = true;
+      picker.add(prompt);
+      data.forEach(({year,month,sheet},index) => picker.add(new Option(`${year-1911} 年 ${month} 月（${sheet}）`, String(index))));
+      picker.value = '';
+      $('schedule-month-control').hidden = false;
+      $('file-state').textContent = `${file.name} · 找到 ${data.length} 張班表，請選擇月份。`;
+    }
   } catch (error) {
     if (version !== importVersion) return;
     reset(); $('error').hidden = false;
@@ -253,6 +282,7 @@ $('roster-file').addEventListener('change', async event => {
   try {
     if (file.size > 10 * 1024 * 1024) throw new Error('名冊請使用10 MB以內的檔案。');
     const next = file.name.toLowerCase().endsWith('.json') ? validateEmployees(JSON.parse(await file.text())) : readEmployees(await file.arrayBuffer());
+    ++importVersion;
     reset();
     employees = next;
     setScheduleEnabled(true);
