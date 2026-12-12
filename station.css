@@ -30,6 +30,7 @@
 }
 .painting, #breeze, .rim { position:absolute; inset:0; pointer-events:none }
 .painting { background: center / 100% 100% no-repeat }
+#cat-station:not(.cat-awake) .painting canvas { display:none }
 .crossfade .painting { transition:opacity 1.15s ease-in-out }
 .sunset { background-image:var(--sunset) }
 .stars { background-image:var(--stars); opacity:0 }
@@ -112,8 +113,36 @@ button.ticket {
   filter:drop-shadow(0 4px 5px #290b124d);
 }
 .ticket svg { width:1.05em; height:1.05em }
-button.ticket:hover:enabled { transform:translateY(-2px); filter:drop-shadow(0 5px 6px #63180872) brightness(1.16) }
-button.ticket:active:enabled { transform:translateY(1px) scale(.987) }
+/* Keep the hit area still. The gilded ticket, including its glint, owns the silhouette. */
+button.ticket:hover:enabled, button.ticket:active:enabled {
+  background-color:transparent; transform:none;
+}
+button.ticket::after {
+  content:""; position:absolute; inset:0; pointer-events:none;
+  -webkit-mask:url("./assets/ticket.webp") center / 100% 100% no-repeat;
+  mask:url("./assets/ticket.webp") center / 100% 100% no-repeat;
+  background:linear-gradient(111deg,transparent 42%,#ffbf4d33 48%,#fff4b97a 50%,#ffdb802e 52%,transparent 58%)
+    100% 50% / 300% 100% no-repeat;
+  opacity:0;
+}
+button.ticket:focus-visible {
+  outline:3px solid var(--focus); outline-offset:5px; box-shadow:none;
+  filter:drop-shadow(0 3px 5px #4e0e1080) drop-shadow(0 0 6px #ffc455);
+}
+@media (hover:hover) and (pointer:fine) {
+  button.ticket:hover:enabled {
+    color:#fff8d9;
+    filter:drop-shadow(0 5px 5px #4b130d80) drop-shadow(0 0 7px #ffbc44bd) brightness(1.09);
+  }
+  .cat-awake button.ticket:hover:enabled::after { animation:gild .85s ease-out }
+}
+@keyframes gild {
+  0% { background-position:100% 50%; opacity:0 }
+  20%,75% { opacity:.85 }
+  100% { background-position:0% 50%; opacity:0 }
+}
+button.ticket:active:enabled { filter:drop-shadow(0 1px 2px #4b130d7a) brightness(.95) }
+.cat-awake button.ticket:active:enabled { transform:scale(.988); transition-duration:.09s }
 #format { font-size:clamp(14px,calc(var(--panel)*.028),18px); margin:clamp(4px,1svh,14px) 0; font-weight:600; color:inherit; letter-spacing:.04em; overflow-wrap:anywhere }
 .links { display:flex; align-items:center; justify-content:center; gap:clamp(12px,calc(var(--panel)*.054),32px); font:bold clamp(15px,calc(var(--panel)*.035),22px) var(--serif) }
 .links button,.links a {
