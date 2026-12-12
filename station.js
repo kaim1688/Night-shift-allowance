@@ -1,3 +1,4 @@
+import {hangScarf, drawCoast} from './coast.mjs?v=2.0.0-wind';
 const $ = id => document.getElementById(id);
 const root = document.documentElement;
 const stage = $('cat-station');
@@ -32,6 +33,20 @@ function label(element, text) {
   element.setAttribute('aria-label',text);
 }
 
+// Put the fabric on the painting itself so it shares the day/night crossfade.
+let scarf, currentArt;
+function prepareScarf() {
+  if (!running || !currentArt || currentArt.scarf) return;
+  const art=currentArt;
+  art.scarf=true;
+  const image=new Image();
+  image.onload=()=>{
+    if (currentArt!==art) return;
+    scarf=hangScarf(stage.querySelector('.'+art.name),image,portrait.matches);
+  };
+  image.src=art.url;
+}
+
 function setTheme() {
   root.dataset.theme = night ? 'dark' : 'light';
   $('chapter').textContent = night ? '星海歸燈' : '潮映落霞';
@@ -42,6 +57,9 @@ function setTheme() {
   const name = night ? 'stars' : 'sunset';
   const art = './assets/' + name + (portrait.matches ? '-tall' : '') + '.webp';
   stage.style.setProperty('--'+name, 'url("'+art+'")');
+  currentArt={name,url:art};
+  scarf=null;
+  prepareScarf();
 }
 for (const button of document.querySelectorAll('.theme')) {
   button.addEventListener('click', () => {
@@ -52,6 +70,7 @@ for (const button of document.querySelectorAll('.theme')) {
   });
 }
 portrait.addEventListener('change', () => {
+  for(const layer of stage.querySelectorAll('.painting')) layer.replaceChildren();
   stage.style.removeProperty('--sunset');
   stage.style.removeProperty('--stars');
   setTheme();
@@ -80,7 +99,7 @@ function depart(sky) {
     ride = {start:time,sky};
     nextRide = time + 38;
   }
-  greet('', sky ? '燈塔亮了，星河夢境號來了！' : '海棠號，下一站是橘貓小站。');
+  greet('', sky ? '星河夢境號，往浮島出發！' : '海棠號，下一站是橘貓小站。');
 }
 
 function measure() {
@@ -113,6 +132,7 @@ function sync() {
   cancelAnimationFrame(frame);
   if (running) {
     if (!train.src) train.src='./assets/express.webp';
+    prepareScarf();
     measure();
     last = 0;
     frame = requestAnimationFrame(paint);
@@ -265,44 +285,39 @@ function breeze() {
   }
 }
 
-// The viaduct and the star route are traced in painting coordinates.
-function route(t,sky) {
+// The sky train follows its trail into the floating islands.
+function starRoute(t) {
   const tall = portrait.matches;
-  let x,y;
-  if (sky) {
-    x = -.08+t*(tall ? .61 : .8);
-    y = (tall ? .13 : .144) + Math.sin(t*5.9)*(tall ? .024 : .06);
-  } else {
-    x = tall ? .239+t*.265 : .456+t*.178;
-    y = tall ? .246+.006*t+.026*t**3 : .467+.006*t+.045*t**3;
-  }
+  const x = -.08+t*(tall ? .43 : .60);
+  const y = (tall ? .132 : .2) + Math.sin(t*5.55)*(tall ? .024 : .069);
   return [map.x+x*map.w,map.y+y*map.h];
 }
 
 function locomotive() {
   if (!ride || !train.naturalWidth) return;
   const {sky,start} = ride;
-  const p = (time-start)/(sky ? 7 : 6);
+  const p = (time-start)/(sky ? 8 : 11);
   if (p>=1) { ride=null; return; }
-  pen.save();
-  pen.globalAlpha=Math.min(1,p*8,(1-p)*9);
-  if (sky) {
-    pen.beginPath();
-    for(let i=0;i<=100;i++) pen.lineTo(...route(i/100,true));
-    pen.strokeStyle=night?'#ffdf93':'#fff3ce';
-    pen.shadowColor='#ffb44d'; pen.shadowBlur=5;
-    pen.lineWidth=1.4; pen.stroke();
-    for(let i=0;i<42;i++) glow(...route((i/42+p*.17)%1,true),3.5,'#ffcd68');
-    pen.shadowBlur=0;
+  if (!sky) {
+    drawCoast(pen,train,map,portrait.matches,p);
+    return;
   }
-  // Bend the carriages independently around the curve.
-  const length = sky ? Math.min(width*.24,188) : map.w*(portrait.matches ? .138 : .079)*(.76+.35*p);
-  const distance = route(1,sky)[0] - route(0,sky)[0];
-  const front = sky ? p : .32 + .68*p;
+  pen.save();
+  pen.globalAlpha=Math.min(1,p*8,(1-p)*10);
+  pen.beginPath();
+  for(let i=0;i<=100;i++) pen.lineTo(...starRoute(i/100));
+  pen.strokeStyle=night?'#ffdf93':'#fff3ce';
+  pen.shadowColor='#ffb44d'; pen.shadowBlur=5;
+  pen.lineWidth=1.4; pen.stroke();
+  for(let i=0;i<42;i++) glow(...starRoute((i/42+p*.17)%1),3.5,'#ffcd68');
+  pen.shadowBlur=0;
+  const length = Math.min(width*.27,210)*(1-.96*p*p);
+  const distance = starRoute(1)[0] - starRoute(0)[0];
+  const front = 1-(1-p)**1.55;
   for (const [left,right] of [[0,.302],[.302,.602],[.602,1]]) {
     const t = front - (1-(left+right)/2)*length/distance;
-    const [x,y] = route(t,sky);
-    const [x2,y2] = route(t+.002,sky);
+    const [x,y] = starRoute(t);
+    const [x2,y2] = starRoute(t+.002);
     const w = length*(right-left);
     const h = length*train.naturalHeight/train.naturalWidth;
     pen.save();
@@ -341,5 +356,7 @@ function paint(now) {
   last=now;
   pen.clearRect(0,0,width,height);
   if (time>=nextRide) { ride={start:time,sky:false}; nextRide=time+38; }
-  breeze(); locomotive(); lantern();
+  const gust = ride && !ride.sky ? Math.exp(-((time-ride.start-3.8)**2)/1.7) : 0;
+  scarf?.(time,gust);
+  locomotive(); breeze(); lantern();
 }
