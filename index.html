@@ -1,146 +1,187 @@
 <!doctype html>
-<html lang="zh-Hant">
+<html lang="zh-Hant-TW" data-type="software">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
   <title>夜點費填表器</title>
-  <link rel="stylesheet" href="./style.css">
-  <script src="./vendor/xlsx.full.min.js"></script>
-  <script type="module" src="./app.js"></script>
+  <meta name="description" content="三花貓小站，匯入名冊與 Excel 班表，核對夜班、列印個人夜點費請領表或匯出 Excel。">
+  <meta name="theme-color" content="#63221c">
+  <meta name="page-type" content="software">
+  <meta name="site-kind" content="software">
+  <meta property="og:title" content="三花貓小站｜竹南站夜點費填表器">
+  <meta property="og:description" content="名冊和班表留在瀏覽器，核對逐日夜班後即可列印或匯出。">
+  <meta property="og:image" content="https://kaim1688.github.io/Night-shift-allowance/assets/sunset.webp">
+  <link rel="icon" href="./assets/seal.svg">
+  <link rel="stylesheet" href="./style.css?v=2.0.0">
+  <link rel="stylesheet" href="./station.css?v=2.0.0">
+  <script src="./vendor/xlsx.full.min.js" defer></script>
+  <script type="module" src="./app.js?v=2.0.0"></script>
 </head>
 <body>
-  <div class="screen">
-    <header class="app-header"><div><h1>夜點費填表器</h1><p>匯入班表，核對明細，列印個人請領表。</p></div><span class="local-label">v0.1.10 · 資料不外傳</span><button id="theme-toggle" type="button" aria-pressed="false">深色模式</button></header>
-    <main>
-      <section id="empty" class="empty" aria-labelledby="station-title">
-        <div id="cat-station" class="cat-station">
-          <div class="station-frame">
-            <div class="station-art">
-              <button id="pet-head" type="button" aria-label="摸摸三花的頭" title="點頭摸摸三花"></button>
-              <button id="pet-cat" type="button" aria-label="請三花吃夜點" title="點三花貓身體，請牠吃夜點"></button>
-              <svg viewBox="0 0 480 150" aria-hidden="true" focusable="false" shape-rendering="crispEdges">
-                <defs>
-                  <pattern id="station-dither" width="4" height="4" patternUnits="userSpaceOnUse">
-                    <path fill="var(--sky-horizon)" d="M0 0h2v2H0zm2 2h2v2H2z"/>
-                  </pattern>
-                  <pattern id="station-tiles" width="12" height="6" patternUnits="userSpaceOnUse">
-                    <path fill="var(--roof-light)" d="M0 0h11v1H0zm5 3h7v1H5z"/>
-                  </pattern>
-                  <pattern id="track-ties" width="12" height="12" patternUnits="userSpaceOnUse">
-                    <path fill="var(--wood)" d="M2 0h4v12H2z"/>
-                  </pattern>
-                  <g id="platform-lamp">
-                    <path fill="var(--light-spill)" d="M-7 12H7v11h5v13h5v14h-34V36h5V23h5z"/>
-                    <path fill="var(--ink)" d="M-8 4h16v4h3v4H-11V8h3zm5 8h6v68h-6zM-6 78H6v4H-6z"/>
-                    <path fill="var(--lamp)" d="M-7 12H7v7H-7z"/>
-                    <path fill="var(--lamp-glint)" d="M-5 13H5v2H-5z"/>
-                  </g>
-                </defs>
-
-                <path fill="var(--sky)" d="M0 0h480v150H0z"/>
-                <path fill="var(--sky-horizon)" d="M0 52h480v98H0z"/>
-                <path fill="url(#station-dither)" d="M0 48h480v4H0z"/>
-                <path class="pixel-sun" fill="var(--lamp)" d="M353 20h16v3h4v5h3v12h-3v5h-4v3h-16v-3h-4v-5h-3V28h3v-5h4z"/>
-                <path class="pixel-clouds" fill="var(--cloud)" d="M24 31h26v-4h27v-4h20v4h8v4h20v3H24zm178-10h18v-3h27v-3h19v3h15v4h17v3h-96zm160 13h29v-3h20v3h19v3h-68z"/>
-                <path class="pixel-moon" fill="var(--lamp)" d="M352 17h14v3h-8v6h-3v10h4v4h9v-3h5v7h-4v3h-16v-3h-5v-5h-3V25h3v-5h4z"/>
-                <path class="pixel-stars" fill="var(--lamp)" d="M54 15h2v2h-2zm38 23h2v2h-2zm74-23h2v2h-2zm65 16h1v4h-1zm-1 1h3v2h-3zm59-20h2v2h-2zm107 11h2v2h-2zm38-10h3v3h-3zm17 31h2v2h-2z"/>
-                <path fill="var(--far-hill)" d="M0 78h13v-6h17v-6h13v-8h13v-9h10v-5h15v4h13v7h13v5h13v6h17v7h20v-6h12v-8h14v-7h15v-4h14v5h20v5h17v8h16v6h25v-5h15v-5h17v-9h16v-5h10v-5h16v6h14v4h14v7h15v6h16v6h15v-7h15v-4h17v-6h15v-5h15v31H0z"/>
-                <path fill="var(--near-hill)" d="M0 81h12v-7h14v-5h16v6h21v6h20v7h21v-4h14v-7h13v-6h22v5h19v6h16v6h25v-5h30v-4h21v6h26v4h21v-8h20v-6h21v-4h16v-5h16v7h19v5h17v7h21v-5h19v-7h20v38H0z"/>
-                <path fill="var(--trees)" d="M0 99h13v-7h5V79h5v-8h5v-7h7v7h6v8h6v13h5v7h10v-6h4V81h5v-8h8v8h6v12h6v6h13v14H0zm446-1h8v-9h5V75h5v-8h7v7h5v9h4v28h-34z"/>
-
-                <!-- Station building and duty room -->
-                <path fill="var(--wood)" d="M97 65h202v55H97z"/>
-                <path fill="var(--wall)" d="M102 67h190v54H102z"/>
-                <path fill="var(--wall-shade)" d="M102 109h190v12H102zm0-40h190v5H102zm185 5h5v35h-5z"/>
-                <path fill="var(--ink)" d="M91 62h5v-6h7v-5h7v-5h8v-5h155v5h8v5h8v5h7v6h7v7H91z"/>
-                <path fill="var(--roof)" d="M96 61h8v-5h7v-5h8v-5h152v5h9v5h8v5h8v5H96z"/>
-                <path fill="url(#station-tiles)" d="M96 61h8v-5h7v-5h8v-5h152v5h9v5h8v5h8v5H96z"/>
-                <path fill="var(--roof-light)" d="M118 41h155v3H118zM92 64h208v2H92z"/>
-                <path fill="var(--ink)" d="M113 79h35v28h-35zm46-5h63v47h-63zm72 4h33v29h-33z"/>
-                <path fill="var(--lamp)" d="M116 82h29v22h-29zm47-4h55v40h-55zm71 3h27v23h-27z"/>
-                <path fill="var(--lamp-glint)" d="M117 83h27v4h-27zm48-4h51v4h-51zm70 3h25v4h-25z"/>
-                <path fill="var(--wood)" d="M129 82h2v22h-2zm-13 12h29v2h-29zm75-16h3v40h-3zm-28 21h55v2h-55zm84-18h2v23h-2zm-13 13h27v2h-27z"/>
-                <path fill="var(--desk)" d="M166 108h49v10h-49zm5-6h12v6h-12zm30 2h9v4h-9z"/>
-                <path fill="#eee0b6" d="M175 101h7v5h-7zm28 1h7v3h-7z"/>
-                <path fill="var(--wall-shade)" d="M106 103h4v2h-4zm43 6h7v2h-7zm78 3h12v2h-12zm24-3h8v2h-8z"/>
-                <path fill="var(--wood)" d="M184 58h18v3h3v12h-3v3h-18v-3h-3V61h3z"/>
-                <path fill="#f3ddab" d="M186 61h14v2h2v8h-2v2h-14v-2h-2v-8h2z"/>
-                <path fill="#503e39" d="M192 62h2v7h-2zm2 5h5v2h-5z"/>
-
-                <!-- Rear track and railcar -->
-                <path fill="var(--ballast)" d="M0 118h480v32H0z"/>
-                <path fill="var(--rail)" d="M0 119h480v2H0z"/>
-                <path fill="var(--ink)" d="M347 85h11v-5h99v3h31v36H342V94h5z"/>
-                <path fill="var(--train)" d="M345 97h4v-9h11v-5h97v3h23v28H345z"/>
-                <path fill="var(--train-stripe)" d="M345 105h135v5H345z"/>
-                <path fill="var(--train-shadow)" d="M345 110h135v5H345zm18-25h117v2H363z"/>
-                <path fill="var(--ink)" d="M351 91h15v12h-15zm20-1h18v13h-18zm24 0h18v13h-18zm24 0h18v13h-18zm23-1h15v25h-15zm20 1h18v13h-18z"/>
-                <path fill="var(--train-glass)" d="M353 93h11v8h-11zm20-1h14v9h-14zm24 0h14v9h-14zm24 0h14v9h-14zm23-1h11v13h-11zm20 1h16v9h-16z"/>
-                <path fill="var(--lamp)" d="M346 106h4v3h-4z"/>
-                <path fill="var(--ink)" d="M359 115h16v6h-16zm77 0h16v6h-16z"/>
-
-                <!-- Foreground platform, bench and mascot -->
-                <path fill="var(--platform)" d="M0 121h480v15H0z"/>
-                <path fill="var(--platform-shade)" d="M0 129h480v2H0zm0 5h480v5H0z"/>
-                <path fill="var(--lamp)" d="M0 132h480v2H0z"/>
-                <path fill="url(#track-ties)" d="M0 139h480v11H0z"/>
-                <path fill="var(--rail)" d="M0 141h480v2H0zm0 6h480v2H0z"/>
-                <path fill="var(--wood)" d="M141 111h41v3h-41zm-2 7h45v3h-45zm4 3h3v7h-3zm34 0h3v7h-3z"/>
-                <path fill="var(--ink)" d="M54 91h47v18H54zm7 18h3v19h-3zm32 0h3v19h-3z"/>
-                <path fill="var(--train)" d="M56 93h43v14H56z"/>
-                <path fill="var(--wood)" d="M62 97h7v2h-7zm0 4h7v2h-7zm12-4h7v6h-7zm12 0h7v2h-7zm0 4h7v2h-7z"/>
-                <use href="#platform-lamp" x="41" y="46"/>
-                <use href="#platform-lamp" x="328" y="45"/>
-                <path fill="var(--ink)" d="M252 117h69v7h-69zm4 7h4v5h-4zm55 0h4v5h-4z"/>
-                <path fill="var(--wood)" d="M252 116h69v4h-69z"/>
-                <g class="cat" transform="translate(261 55) scale(2)">
-              <g class="cat-pose">
-              <path class="tail" fill="#b9682c" d="M23 22h4v-2h3v-7h-3v-3h3v1h3v10h-2v4h-8z"/>
-              <path fill="#e8dfcc" d="M4 3h3v2h2v3h10V5h2V3h3v6h2v13h-2v7h-2v2H5v-2H3v-6H1V11h3z"/>
-              <path fill="#fffaf0" d="M6 7h3v3h10V7h3v5h2v9h-3v5H6v-5H3v-9h3z"/>
-              <path fill="#d78c42" d="M4 3h3v2h2v3h3v6H3v-3h1zM3 17h4v3H3zM4 25h3v2H4z"/><path fill="#3e4141" d="M19 8V5h2V3h3v6h2v7h-8v-5h1zM20 24h4v3h-4z"/>
-              <path fill="#deaa91" d="M5 5h1v3H5zm17 0h1v3h-1z"/><path class="eyes" fill="#493a2b" d="M7 15h2v3H7zm11 0h2v3h-2z"/><path class="eyes-happy" fill="#493a2b" d="M6 16h1v-1h3v1h1v1H9v-1H8v1H6zM17 16h1v-1h3v1h1v1h-2v-1h-1v1h-2z"/>
-              
-              <path fill="#fff0c7" d="M9 19h9v3h-2v2h-5v-2H9zm1 8h8v4h-8z"/>
-              <path fill="#a95838" d="M12 19h3v2h-3z"/>
-              <path fill="#db8d40" d="M5 29h4v2H5zm13 0h4v2h-4z"/>
-              <path fill="#5d7a60" d="M3 24h21v2H3z"/><path fill="#f7e3a9" d="M16 24h3v3h-3z"/>
-              <g class="cat-mouth"><path class="chew-mouth" fill="#493a2b" d="M12 22h1v1h2v-1h1v2h-4z"/><path class="cat-tongue" fill="#de8c91" d="M13 23h2v2h-2z"/></g><g class="snack-paw"><path fill="#e8dfcc" d="M21 24h4v3h-4z"/><path fill="#f7f0da" d="M22 23h3v2h-3z"/><path fill="#405d47" d="M22 24h3v1h-3z"/></g>
-              </g>
-            </g>
-                <path fill="#f3e4bf" d="M256 109h4v2h2v5h-8v-5h2zm61-2h5v9h-5z"/>
-                <path fill="#405d47" d="M256 113h4v3h-4z"/>
-                <g class="pixel-hearts" fill="#e57d77">
-                  <path d="M306 60h4v2h2v-2h4v2h2v4h-2v2h-2v2h-2v2h-2v-2h-2v-2h-2v-2h-2v-4h2zm13-10h3v1h1v-1h3v1h1v3h-1v1h-1v1h-1v1h-1v-1h-1v-1h-1v-1h-2z"/>
-                </g>
-              </svg>
+  <svg class="icons" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+    <symbol id="rail" viewBox="0 0 24 24"><path d="M8 18l-4 4m12-4 4 4M7 20h10M9 2h6m-3 0v3M5 11h14m-7-6v6"/><rect x="5" y="5" width="14" height="13" rx="3"/><path stroke-width="2.5" d="M9 14.5h.1m5.8 0h.1"/></symbol>
+    <symbol id="moon" viewBox="0 0 24 24"><path d="M10 3a9 9 0 1 0 11 11A9 9 0 0 1 10 3ZM17 2v7m-3.5-3.5h7M20 9v3m-1.5-1.5h3"/></symbol>
+    <symbol id="sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="5"/><path d="M12 1v3m0 16v3M1 12h3m16 0h3M4 4l2.5 2.5M17.5 17.5L20 20M4 20l2.5-2.5M17.5 6.5L20 4"/></symbol>
+    <symbol id="gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.5"/><path d="m10 2-.7 2.4-2 .9-2.4-.9-2 3.4 1.8 2v4.4l-1.8 2 2 3.4 2.4-.9 2 .9L10 22h4l.7-2.4 2-.9 2.4.9 2-3.4-1.8-2V9.8l1.8-2-2-3.4-2.4.9-2-.9L14 2Z"/></symbol>
+    <symbol id="upload" viewBox="0 0 24 24"><path d="M5 2h10l4 4v16H5zM14 2v6h5M8 8h2m-1 7 3-3 3 3m-3-2v6"/></symbol>
+    <symbol id="book" viewBox="0 0 24 24"><path d="M2 4q5-2 10 1 5-3 10-1v16q-5-2-10 1-5-3-10-1ZM12 5v16M5 8l4 1m-4 3 4 1m6-4 4-1m-4 5 4-1"/></symbol>
+    <symbol id="print" viewBox="0 0 24 24"><path d="M6 8V3h12v5M6 17H2V8h20v9h-4m-12-4h12v8H6zm12-2h1M9 17h6"/></symbol>
+    <symbol id="cat" viewBox="0 0 24 24"><path d="M3 12 4 3l6 4h4l6-4 1 9c3 11-21 11-18 0ZM8 12v1m8-1v1m-5 2h2l-1 1ZM1 14l4 1m14 0 4-1"/></symbol>
+    <symbol id="shield" viewBox="0 0 24 24"><path d="M12 2 3 6v5q0 6 9 11 9-5 9-11V6ZM8 12l3 3 5-6"/></symbol>
+    <symbol id="back" viewBox="0 0 24 24"><path d="m10 5-7 7 7 7m-7-7h18"/></symbol>
+  </svg>
+  <main class="screen">
+    <a href="#intake" class="skip-link">跳至檔案選擇</a>
+    <input id="roster-file" type="file" accept=".json,.xlsx" hidden>
+    <input id="schedule-file" type="file" accept=".xlsx" disabled hidden>
+    <section id="empty" class="hero" data-enter aria-labelledby="station-title">
+      <div id="cat-station">
+        <div class="scenery" aria-hidden="true">
+          <div class="painting sunset"></div>
+          <div class="painting stars"></div>
+          <div class="beacon"></div>
+          <div class="lamp"></div>
+          <div class="blink"></div>
+          <div class="treat"></div>
+        </div>
+        <canvas id="breeze" aria-hidden="true"></canvas>
+        <div class="rim"></div>
+        <header class="railbar">
+          <button id="station-sign" class="lacquer" title="召喚海上列車" aria-label="召喚海上列車">
+            <svg><use href="#rail"/></svg><span id="chapter">潮映落霞</span>
+          </button>
+          <div class="tools">
+            <button id="theme-toggle" class="lacquer theme" title="切換星夜" aria-label="切換星夜"><svg class="day-icon"><use href="#moon"/></svg><svg class="night-icon"><use href="#sun"/></svg></button>
+            <button id="motion" class="lacquer" title="暫停動畫" aria-label="暫停動畫"><svg viewBox="0 0 24 24"><path stroke-width="3" d="M8 5v14M16 5v14"/></svg></button>
+            <button class="lacquer" id="settings" title="小站設定與操作說明" aria-label="小站設定與操作說明" aria-haspopup="dialog"><svg><use href="#gear"/></svg></button>
+          </div>
+        </header>
+        <div class="wrap">
+          <h1 id="station-title">三花貓小站</h1>
+          <p class="subtitle"><i></i>竹南站夜點費填表器<i></i></p>
+          <div id="intake" tabindex="-1">
+            <button class="ticket" id="choose-roster" aria-describedby="format" disabled><svg><use href="#book"/></svg>選擇名冊檔案</button>
+            <button class="ticket" id="choose-schedule" aria-describedby="format" disabled hidden><svg><use href="#upload"/></svg>選擇班表</button>
+            <button class="ticket" id="resume" hidden><svg><use href="#book"/></svg>回到工作台</button>
+            <p id="format">正在讀取名冊…</p>
+          </div>
+          <nav class="links" aria-label="小站工具">
+            <button id="swap-roster" title="更換人員名冊" hidden><svg><use href="#book"/></svg><span>更換名冊</span></button>
+            <button id="print-blank"><svg><use href="#print"/></svg>列印空白表</button>
+            <a href="https://kaim1688.github.io/Railway-Overtime/" target="_blank" rel="noopener noreferrer" aria-label="橘貓小站，加班時數計算器，另開分頁" title="橘貓小站 · 加班時數計算器"><svg><use href="#cat"/></svg>橘貓小站<svg class="external" viewBox="0 0 16 16"><path d="M3 13 13 3M4 3h9v9"/></svg></a>
+          </nav>
+          <div id="error" class="error" role="alert" hidden></div>
+        </div>
+        <div class="scenery targets">
+          <button id="pet-head" aria-label="摸摸三花的頭" title="摸摸三花的頭"></button>
+          <button id="pet-cat" aria-label="請三花吃夜點" title="請三花吃夜點"></button>
+          <button id="bento" aria-label="打開夜點盒" title="打開夜點盒"></button>
+          <button id="lighthouse" aria-label="點亮燈塔，引導列車" title="點亮燈塔，引導列車"></button>
+          <button id="lantern" aria-label="放一盞心願燈" title="放一盞心願燈"></button>
+          <button id="journal" aria-label="翻開站務簿，領取雙站紀念票" title="翻開站務簿，領取雙站紀念票" aria-haspopup="dialog"></button>
+          <span id="cat-greeting" role="status"></span>
+        </div>
+        <footer class="platform">
+          <span><svg><use href="#shield"/></svg><span id="roster-state" role="status">名冊與班表只在本機處理。</span></span>
+          <strong>Ver. 2.0.0</strong>
+        </footer>
+      </div>
+    </section>
+    <section id="desk" aria-labelledby="desk-title" hidden>
+      <header class="masthead">
+        <div class="bar">
+          <button id="home"><svg><use href="#back"/></svg>返回小站</button>
+          <h1 id="desk-title" tabindex="-1">夜點費工作台</h1>
+          <button id="desk-theme" class="lacquer theme" aria-label="切換星夜"><svg class="day-icon"><use href="#moon"/></svg><svg class="night-icon"><use href="#sun"/></svg></button>
+        </div>
+      </header>
+      <div class="workpage">
+        <div class="sources">
+          <div class="source-title"><svg><use href="#book"/></svg><span id="file-state" role="status"></span></div>
+          <div class="files">
+            <button id="desk-roster">更換名冊</button>
+            <button id="desk-schedule">更換班表</button>
+            <button id="desk-blank"><svg><use href="#print"/></svg>列印空白表</button>
+          </div>
+        </div>
+        <div id="schedule-month-control" hidden>
+          <label for="schedule-month">班表月份</label>
+          <select id="schedule-month" aria-describedby="schedule-month-note"></select>
+          <span id="schedule-month-note">切換月份會重設勾選及逐日替班設定。</span>
+        </div>
+        <section id="months" hidden><h2>選擇請領月份</h2><div id="month-list"></div></section>
+        <section id="workspace" hidden>
+          <div class="month-toolbar">
+            <div><h2 id="period-title"></h2><p id="summary"></p></div>
+            <div class="output">
+              <p id="selection-summary" aria-live="polite"></p>
+              <div class="output-actions">
+                <button id="export-button" aria-describedby="export-note" disabled>匯出 Excel</button>
+                <button id="print-button" class="primary" disabled>列印已勾選表格</button>
+              </div>
+              <p id="export-status" role="status"></p>
             </div>
           </div>
-          <div class="station-caption">
-            <div><h2 id="station-title">三花貓小站</h2><p id="cat-greeting">喵~幫你填表!</p></div>
-            <p class="cat-hint">點頭摸摸牠，點身體請牠吃夜點。</p>
+          <p id="export-note">Excel 含人員彙總、逐日明細與每人的請領表。列印時可另存 PDF。</p>
+          <div id="warnings" class="notice" hidden></div>
+          <div class="workspace-grid">
+            <aside class="people-panel" aria-labelledby="people-title">
+              <div class="people-header">
+                <h3 id="people-title">人員明細</h3>
+                <div class="selection-actions"><button id="select-all">全選可列印</button><button id="clear-all">取消全選</button></div>
+                <label class="search-label" for="search">搜尋姓名或員工代號</label><input id="search" type="search">
+              </div>
+              <div id="people-list"></div>
+              <details id="excluded-people" class="excluded-people"><summary id="excluded-summary"></summary><div id="excluded-list"></div></details>
+            </aside>
+            <section class="preview-panel" aria-label="請領表預覽">
+              <div class="preview-heading">
+                <div><h3 id="preview-name">個人請領表</h3><p id="preview-note"></p></div>
+                <button id="print-person" disabled>只印此人</button>
+              </div>
+              <div id="person-message" class="notice" hidden></div>
+              <details id="night-editor" class="night-editor">
+                <summary>逐日夜班時間／替班設定</summary>
+                <p>更新後會同步套用至預覽、列印與 Excel。重新匯入後會重設。</p>
+                <div id="night-roles"></div>
+              </details>
+              <div class="paper-viewport" id="paper-viewport"><div id="preview"></div></div>
+            </section>
           </div>
+          <details class="rules"><summary>計算與列印說明</summary><ul><li>「夜、$夜、*夜」每晚共400元。名冊中的副站長預設18:56～次日06:56，售票領班預設18:40～次日06:40；其他人預設18:50～次日06:50，替班可在逐日設定切換。</li><li>以開始上班日期歸入月份；常日班人員替到夜班也會納入。其他班別不計。</li><li>含請假註記或非標準夜班文字會列為待核對，不會直接計算或列印。無班表資料不視為零夜班。</li><li>請依實際出勤核對。列印選擇 A4、直向、縮放 100%，並關閉瀏覽器頁首及頁尾；也可另存 PDF。</li><li>每頁最多 19 筆，超過會自動續頁。勾選套用至列印與匯出，搜尋不會改變勾選。</li></ul></details>
+        </section>
+      </div>
+      <footer class="desk-footer">三花貓小站 · Ver. 2.0.0<span>員工代號保留前導 0，簽章欄由本人及主管填寫。</span></footer>
+    </section>
+    <dialog id="preferences" aria-labelledby="pref-title">
+      <div class="dialog-title"><h2 id="pref-title">小站設定</h2><button id="close-settings" aria-label="關閉設定"><svg viewBox="0 0 24 24"><path d="M5 5l14 14M5 19 19 5"/></svg></button></div>
+      <fieldset><legend>站景畫質</legend>
+        <div class="quality">
+          <label><input type="radio" name="quality" value="lite">省電</label>
+          <label><input type="radio" name="quality" value="balanced" checked>均衡</label>
+          <label><input type="radio" name="quality" value="epic">細緻</label>
         </div>
-      </section>
-      <section id="roster-import" class="import-panel roster-panel" aria-labelledby="roster-title"><div><h2 id="roster-title">1. 載入人員名冊</h2><p id="roster-state">支援 .xlsx 或 .json，名冊僅在瀏覽器處理。</p></div><div class="upload-control"><button id="choose-roster" class="primary file-button" type="button" aria-describedby="roster-state">選擇名冊檔案</button><input id="roster-file" type="file" accept=".json,.xlsx" hidden></div></section>
-      <section class="import-panel" aria-labelledby="import-title">
-        <div><h2 id="import-title">2. 上傳每月班表</h2><p>使用 .xlsx 檔案。只計算夜班。</p><button id="print-blank" class="blank-button" type="button">列印空白表格</button></div>
-        <div class="upload-control"><button id="choose-schedule" class="primary file-button" type="button" aria-describedby="file-state">選擇班表</button><input id="schedule-file" type="file" accept=".xlsx" hidden><span id="file-state" role="status">尚未匯入</span><label id="schedule-month-control" hidden>班表月份<select id="schedule-month" aria-describedby="schedule-month-note"></select><span id="schedule-month-note">切換月份會重設勾選及逐日替班設定。</span></label></div>
-      </section>
-
-      <div id="error" class="error" role="alert" hidden></div>
-      <section id="workspace" hidden>
-        <div class="month-toolbar"><div><h2 id="period-title"></h2><p id="summary" aria-live="polite"></p></div><div><div class="output-actions"><button id="export-button" type="button" aria-describedby="export-note" disabled>匯出 Excel（已勾選 0 人）</button><button id="print-button" class="primary" type="button" disabled>列印已勾選表格</button></div><p id="selection-summary" class="selection-summary" aria-live="polite"></p><p id="export-status" class="export-status" role="status"></p></div></div><p id="export-note" class="export-note">Excel 含每人一張請領表工作表（簽章欄留白）、人員彙總與逐日明細；也可列印另存 PDF。</p>
-        <div id="warnings" class="notice" hidden></div>
-        <div class="workspace-grid">
-          <aside class="people-panel" aria-labelledby="people-title"><div class="people-header"><h3 id="people-title">人員明細</h3><div class="selection-actions"><button id="select-all" type="button">全選可列印</button><button id="clear-all" type="button">取消全選</button></div><label class="search-label" for="search">搜尋姓名或員工代號</label><input id="search" type="search"></div><div id="people-list"></div><details id="excluded-people" class="excluded-people"><summary id="excluded-summary"></summary><div id="excluded-list"></div></details></aside>
-          <section class="preview-panel" aria-label="請領表預覽"><div class="preview-heading"><div><h3 id="preview-name">個人請領表</h3><p id="preview-note"></p></div><button id="print-person" type="button" disabled>只印此人</button></div><div id="person-message" class="notice" hidden></div><details id="night-editor" class="night-editor" hidden><summary>逐日夜班時間／替班設定</summary><p>售票領班為18:40～次日06:40；副站長為18:56～次日06:56；一般夜班為18:50～次日06:50。設定套用至預覽、列印與Excel匯出，重新匯入後重設。</p><div id="night-roles"></div></details><div class="paper-viewport" id="paper-viewport"><div id="preview"></div></div></section>
-        </div>
-        <details class="rules"><summary>計算與列印說明</summary><ul><li>「夜、$夜、*夜」每晚共400元。名冊中的副站長預設18:56～次日06:56，售票領班預設18:40～次日06:40；其他人預設18:50～次日06:50，替班可在逐日設定切換。</li><li>以開始上班日期歸入月份；常日班人員替到夜班也會納入。其他班別不計。</li><li>含請假註記或非標準夜班文字會列為待核對，不會直接計算或列印。無班表資料不視為零夜班。</li><li>請依實際出勤核對。列印選擇 A4、直向、縮放 100%，並關閉瀏覽器頁首及頁尾；也可另存 PDF。</li><li>每頁最多 19 筆，超過會自動續頁。勾選套用至列印與匯出，搜尋不會改變勾選。</li></ul></details>
-      </section>
-    </main>
-    <footer>個人夜點費請領表 · v0.1.10 <span>員工代號保留前導 0，簽章欄由本人及主管填寫。</span></footer>
-  </div>
+        <p id="quality-note" role="status"></p>
+      </fieldset>
+      <h3>海線小彩蛋</h3>
+      <p>點站牌叫車，點燈塔迎接星河夢境號。摸摸三花的頭，或點便當盒請牠吃夜點。點油燈許願，翻開站務簿還有一張紀念票。</p>
+      <button id="find-ticket">翻開站務簿</button>
+      <h3>填表方式</h3>
+      <p>選好人員名冊，再放入 Excel 班表。全年班表可選月份。核對夜班與替班時段後，勾選人員即可列印或匯出。</p>
+      <p>名冊可用 .json 或 .xlsx，班表請用 .xlsx。每個檔案上限 10 MB，資料只保留到關閉或重新整理頁面。</p>
+    </dialog>
+    <dialog id="souvenir" aria-labelledby="souvenir-title">
+      <div class="dialog-title">
+        <h2 id="souvenir-title">雙站紀念票</h2>
+        <button id="close-souvenir" aria-label="收起紀念票"><svg viewBox="0 0 24 24"><path d="M5 5l14 14M5 19 19 5"/></svg></button>
+      </div>
+      <canvas id="keepsake" width="1600" height="1040" role="img" aria-label="三花和橘貓在海邊月台一起吃夜點，三花貓小站往橘貓小站的紀念票。" hidden></canvas>
+      <p id="ticket-status" role="status"></p>
+      <button id="save-ticket" class="primary" disabled>儲存紀念票</button>
+    </dialog>
+    <div id="drop-hint" hidden></div>
+  </main>
   <div id="print-area"></div>
 </body>
 </html>

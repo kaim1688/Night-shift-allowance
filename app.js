@@ -1,3 +1,4 @@
+import {station, greet} from './station.js?v=2.0.0';
 import {buildReports, pageChunks, NIGHT_AMOUNT, NIGHT_TIMES, NIGHT_LABELS, FORM_WORK_TYPES, FORM_NOTES} from './model.mjs';
 import {readSchedules, readEmployees, validateEmployees, createExportWorkbook, serializeExportWorkbook} from './spreadsheet.mjs';
 
@@ -5,57 +6,63 @@ const $ = id => document.getElementById(id);
 const escape = text => String(text).replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 const money = value => value.toLocaleString('zh-TW');
 const statusLabel = {ready:'可列印', none:'無夜班', missing:'無班表資料', review:'待核對', unknown:'未建檔'};
-let catTimer;
 let importedSchedules = [], importedFileName = '';
 let employees = [], schedule = null, reports = [], selected = new Set(), activeName = '', importVersion = 0;
 
-function setScheduleEnabled(enabled) {
-  $('schedule-file').disabled = !enabled;
-  $('choose-schedule').disabled = !enabled;
-}
-$('choose-roster').addEventListener('click', () => $('roster-file').click());
-$('choose-schedule').addEventListener('click', () => $('schedule-file').click());
 
-let catInView = false;
-function syncCatMotion() {
-  $('cat-station').classList.toggle('cat-awake', catInView && !document.hidden);
-}
-new IntersectionObserver(([entry]) => {
-  catInView = entry.isIntersecting;
-  syncCatMotion();
-}, {threshold:.05}).observe($('cat-station'));
-document.addEventListener('visibilitychange', syncCatMotion);
+const pickRoster = () => $('roster-file').click();
+const pickSchedule = () => $('schedule-file').click();
+for (const id of ['choose-roster','swap-roster','desk-roster']) $(id).addEventListener('click', pickRoster);
+for (const id of ['choose-schedule','desk-schedule']) $(id).addEventListener('click', pickSchedule);
+$('desk-blank').addEventListener('click', () => $('print-blank').click());
+$('resume').addEventListener('click', openDesk);
+$('home').addEventListener('click', () => openStation());
 
-function setCatConfused(confused) {
-  clearTimeout(catTimer);
-  $('cat-station').classList.remove('eating', 'patting');
-  $('cat-station').classList.toggle('confused', confused);
-  $('cat-greeting').textContent = confused ? '這個看不懂~' : '喵~幫你填表!';
-  if (confused) $('empty').hidden = false;
+function openDesk() {
+  $('empty').hidden = true;
+  $('desk').hidden = false;
+  document.querySelector('.skip-link').hidden = true;
+  station(false);
+  window.scrollTo(0,0);
+  $('desk-title').focus({preventScroll:true});
+  if (schedule) sizePreview();
 }
 
-function applyTheme(theme) {
-  document.documentElement.dataset.theme = theme;
-  $('theme-toggle').textContent = theme === 'dark' ? '淺色模式' : '深色模式';
-  $('theme-toggle').setAttribute('aria-pressed', String(theme === 'dark'));
+function openStation(error = '') {
+  const wasWorking = !$('desk').hidden;
+  $('desk').hidden = true;
+  $('empty').hidden = false;
+  document.querySelector('.skip-link').hidden = false;
+  const hasRoster = employees.length > 0;
+  const resume = importedSchedules.length > 0;
+  $('resume').hidden = !resume;
+  $('choose-roster').hidden = hasRoster;
+  $('choose-roster').disabled = false;
+  $('swap-roster').hidden = !hasRoster || resume;
+  $('choose-schedule').hidden = !hasRoster || resume;
+  $('schedule-file').disabled = $('choose-schedule').disabled = !hasRoster;
+  $('format').textContent = resume
+    ? (schedule ? `${schedule.year-1911} 年 ${schedule.month} 月 · 已勾選 ${selected.size} 人` : '已讀取班表，請選擇月份')
+    : hasRoster ? '可拖放 Excel .xlsx　·　上限 10 MB' : '可拖放 .xlsx 或 .json　·　上限 10 MB';
+  $('roster-state').textContent = (hasRoster ? `已載入 ${employees.length} 人名冊　·　` : '') + '資料僅在本機處理';
+  $('error').hidden = !error;
+  $('error').textContent = error;
+  station(true);
+  greet(error ? 'confused' : '', error ? '喵，請再確認一下檔案。' : '');
+  if (wasWorking) {
+    window.scrollTo(0,0);
+    document.querySelector('.ticket:not([hidden])').focus({preventScroll:true});
+  }
 }
-let savedTheme;
-try { savedTheme = localStorage.getItem('theme'); } catch {}
-applyTheme(savedTheme === 'dark' ? 'dark' : 'light');
-$('theme-toggle').addEventListener('click', () => {
-  const theme = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
-  applyTheme(theme);
-  try { localStorage.setItem('theme', theme); } catch {}
-});
 
 function reset() {
   importedSchedules = [];
   importedFileName = '';
   $('schedule-month').replaceChildren();
-  $('schedule-month-control').hidden = true;
+  $('month-list').replaceChildren();
+  $('schedule-month-control').hidden = $('months').hidden = true;
   schedule = null; reports = []; selected.clear(); activeName = '';
-  setCatConfused(false);
-  $('workspace').hidden = true; $('empty').hidden = false;
+  $('workspace').hidden = true;
   $('print-area').replaceChildren(); $('preview').replaceChildren();
   $('print-button').disabled = true; $('print-person').disabled = true;
   $('export-button').disabled = true; $('export-status').textContent = '';
@@ -91,8 +98,9 @@ function showPerson(name) {
   if (person.sourceName) $('preview-note').textContent += ` · 班表原名：${person.sourceName}`;
   $('print-person').disabled = person.status !== 'ready';
   $('person-message').hidden = person.status === 'ready';
-  const messages = {none:'這位人員在本月班表沒有夜班，不產生請領表。', missing:'本月班表未列出這位人員，無法判斷夜班，不會產生請領表。', unknown:'名冊沒有這位人員的職稱與代號。請先更新 employees.json，再重新開啟並匯入班表。', review:'以下內容無法確定實際夜間出勤，請修正來源班表後重新匯入：'};
+  const messages = {none:'這位人員在本月班表沒有夜班，不產生請領表。', missing:'本月班表未列出這位人員，無法判斷夜班，不會產生請領表。', unknown:'名冊沒有這位人員的職稱與代號。請更新人員名冊，再重新匯入名冊與班表。', review:'以下內容無法確定實際夜間出勤，請修正來源班表後重新匯入：'};
   $('person-message').innerHTML = escape(person.nameConflict ?? messages[person.status] ?? '') + (person.issues.length ? `<ul class="issue-list">${person.issues.map(item => `<li>${schedule.month}月${item.day}日：${escape(item.shift)}</li>`).join('')}</ul>` : '');
+  $('paper-viewport').hidden = person.status !== 'ready';
   $('preview').innerHTML = person.status === 'ready' ? pageChunks(person.nights).map((days,index,array) => `<div class="preview-sheet-box">${formHtml(person,days,index,array.length)}</div>`).join('') : '';
   renderNightEditor(person);
   sizePreview();
@@ -159,7 +167,7 @@ function showSchedule(data) {
   schedule = data;
   reports = buildReports(schedule, employees);
   selected = new Set(reports.filter(person => person.status === 'ready').map(person => person.name));
-  $('empty').hidden = true; $('workspace').hidden = false; $('search').value = '';
+  $('months').hidden = true; $('workspace').hidden = false; $('search').value = '';
   $('period-title').textContent = `${schedule.year-1911} 年 ${schedule.month} 月夜點費`;
   const ready = reports.filter(person => person.status === 'ready');
   const nights = ready.reduce((sum,person) => sum+person.nights.length,0);
@@ -174,7 +182,9 @@ function showSchedule(data) {
   $('excluded-people').open = false;
   $('night-editor').open = false;
   renderPeople();
-  showPerson(ready[0]?.name ?? reports[0].name);
+  showPerson((ready[0] ?? incomplete[0] ?? reports[0]).name);
+  $('people-list').scrollTop = 0;
+  if (!$('empty').hidden) openDesk();
 }
 
 $('schedule-month').addEventListener('change', event => {
@@ -182,42 +192,99 @@ $('schedule-month').addEventListener('change', event => {
   if (data) showSchedule(data);
 });
 
-$('schedule-file').addEventListener('change', async event => {
+function chooseMonth(schedules) {
+  const picker = $('schedule-month');
+  const prompt = new Option('請選擇要處理的月份', '');
+  prompt.disabled = true;
+  picker.add(prompt);
+  schedules.forEach(({year,month,sheet},index) => {
+    const label = `${year-1911} 年 ${month} 月`;
+    picker.add(new Option(`${label}（${sheet}）`, String(index)));
+    const button = document.createElement('button');
+    const detail = document.createElement('small');
+    button.textContent = label;
+    if (sheet !== month+'月' && sheet !== month+'月份') {
+      detail.textContent = sheet;
+      button.append(detail);
+    }
+    button.addEventListener('click', () => {
+      picker.value = String(index);
+      picker.focus();
+      showSchedule(schedules[index]);
+    });
+    $('month-list').append(button);
+  });
+  picker.value = '';
+  $('schedule-month-control').hidden = $('months').hidden = false;
+  $('file-state').textContent = `${importedFileName} · 找到 ${schedules.length} 張班表`;
+  openDesk();
+}
+
+// Read a replacement first. A bad file must not erase the last usable report.
+async function importFile(file, roster) {
+  if (!file) return;
   const version = ++importVersion;
-  const file = event.target.files[0];
-  reset(); $('error').hidden = true;
-  if (!file) { $('file-state').textContent = '尚未匯入'; return; }
-  $('file-state').textContent = '正在讀取班表…';
+  $('print-area').replaceChildren();
+  const kind = roster ? '名冊' : '班表';
+  const status = $('desk').hidden ? $('format') : $('file-state');
+  const previous = status.textContent;
+  status.textContent = `正在讀取${kind}…`;
   try {
-    if (!file.name.toLowerCase().endsWith('.xlsx')) throw new Error('請使用 .xlsx 檔案，舊版 .xls 請先另存新檔。');
-    if (file.size > 10 * 1024 * 1024) throw new Error('班表超過 10 MB，請使用較小的檔案。');
-    if (!employees.length) throw new Error('人員名冊尚未載入。請重新整理頁面後再試。');
-    const data = readSchedules(await file.arrayBuffer());
+    if (file.size > 10 * 1024 * 1024) throw new Error(`${kind}超過 10 MB，請選擇較小的檔案。`);
+    const json = roster && /\.json$/i.test(file.name);
+    if (!json && !/\.xlsx$/i.test(file.name)) throw new Error(roster ? '請使用 .json 或 .xlsx 名冊。' : '請使用 .xlsx 班表，舊版 .xls 請先另存新檔。');
+    if (!roster && !employees.length) throw new Error('請先載入名冊。');
+    const bytes = json ? await file.text() : await file.arrayBuffer();
     if (version !== importVersion) return;
-    importedSchedules = data;
-    importedFileName = file.name;
-    if (data.length === 1) {
-      showSchedule(data[0]);
+    const data = roster ? (json ? validateEmployees(JSON.parse(bytes)) : readEmployees(bytes)) : readSchedules(bytes);
+    reset();
+    $('error').hidden = true;
+    if (roster) {
+      employees = data;
+      openStation();
+      $('choose-schedule').focus({preventScroll:true});
     } else {
-      const picker = $('schedule-month');
-      const prompt = new Option('請選擇要處理的月份', '');
-      prompt.disabled = true;
-      picker.add(prompt);
-      data.forEach(({year,month,sheet},index) => picker.add(new Option(`${year-1911} 年 ${month} 月（${sheet}）`, String(index))));
-      picker.value = '';
-      $('schedule-month-control').hidden = false;
-      $('file-state').textContent = `${file.name} · 找到 ${data.length} 張班表，請選擇月份。`;
+      importedSchedules = data;
+      importedFileName = file.name;
+      if (data.length === 1) showSchedule(data[0]);
+      else chooseMonth(data);
     }
   } catch (error) {
     if (version !== importVersion) return;
-    reset(); $('error').hidden = false;
-    $('error').textContent = error.message || '無法讀取班表，請重新選擇檔案。';
-    $('file-state').textContent = '匯入未完成，請重新選擇檔案。';
-    setCatConfused(true);
-  } finally {
-    if (version === importVersion) event.target.value = '';
+    status.textContent = previous;
+    const message = error instanceof SyntaxError ? '名冊格式不正確，請選擇正確的 .json 或 .xlsx 名冊。' : error.message;
+    openStation(message + (roster && employees.length ? ' 原名冊仍保留。' : '') + (importedSchedules.length ? ' 原班表仍保留在工作台。' : ''));
   }
+}
+for (const id of ['schedule-file','roster-file']) {
+  $(id).addEventListener('change', event => {
+    const file = event.target.files[0];
+    event.target.value = '';
+    importFile(file,id === 'roster-file');
+  });
+}
+
+// Drop on the home screen only. The desk requires an explicit replacement.
+window.addEventListener('dragover', event => {
+  if (!event.dataTransfer.types.includes('Files')) return;
+  event.preventDefault();
+  if (!$('desk').hidden || document.querySelector('dialog[open]') || importedSchedules.length) {
+    event.dataTransfer.dropEffect = 'none';
+    return;
+  }
+  $('drop-hint').hidden = false;
+  $('drop-hint').textContent = employees.length ? '放開以匯入班表' : '放開以匯入人員名冊';
 });
+window.addEventListener('dragleave', event => { if (!event.relatedTarget) $('drop-hint').hidden = true; });
+window.addEventListener('drop', event => {
+  event.preventDefault();
+  $('drop-hint').hidden = true;
+  if (!$('desk').hidden || document.querySelector('dialog[open]') || importedSchedules.length) return;
+  const files = event.dataTransfer.files;
+  if (files.length !== 1) return openStation('請一次放入一個檔案。');
+  importFile(files[0], !employees.length);
+});
+
 $('search').addEventListener('input', renderPeople);
 $('select-all').addEventListener('click', () => {selected = new Set(reports.filter(person => person.status==='ready').map(person => person.name)); renderPeople();});
 $('clear-all').addEventListener('click', () => {selected.clear();renderPeople();});
@@ -242,56 +309,19 @@ $('print-blank').addEventListener('click', () => {
   document.title = '夜點費空白請領表';
   window.print();
 });
-function playCat(state, message, duration) {
-  if ($('cat-station').classList.contains('confused')) return;
-  clearTimeout(catTimer);
-  $('cat-station').classList.remove('eating', 'patting');
-  $('cat-station').classList.add(state);
-  $('cat-greeting').textContent = message;
-  catTimer = setTimeout(() => {
-    $('cat-station').classList.remove(state);
-    $('cat-greeting').textContent = '喵~幫你填表!';
-  }, duration);
-}
-$('pet-cat').addEventListener('click', () => playCat('eating', '喵，夜點開動！你也記得休息。', 3600));
-$('pet-head').addEventListener('click', () => playCat('patting', '呼嚕~謝謝你，慢慢核對就好。', 1600));
 
 window.addEventListener('afterprint', () => {$('print-area').replaceChildren();document.title='夜點費填表器';});
 new ResizeObserver(sizePreview).observe($('paper-viewport'));
 
+station(true);
 try {
-  const response = await fetch('./employees.json');
-  if (!response.ok) throw new Error('名冊載入失敗');
-  employees = await response.json();
-  if (Array.isArray(employees) && !employees.length) {
-    $('roster-import').hidden = false;
-    setScheduleEnabled(false);
-    $('file-state').textContent = '請先載入人員名冊，再選擇班表。';
-  } else {
-    validateEmployees(employees);
-    $('roster-state').textContent = `已使用本機內建 ${employees.length} 人名冊，可直接進行步驟 2；也可選擇檔案更換。`;
+  const response = await fetch('./employees.json', {cache:'no-store'});
+  if (!response.ok) throw new Error();
+  const data = await response.json();
+  if (!importVersion) {
+    employees = Array.isArray(data) && !data.length ? [] : validateEmployees(data);
+    openStation();
   }
 } catch {
-  $('error').hidden=false;
-  $('error').textContent='無法載入人員名冊，請確認 employees.json 存在且格式正確，再重新整理頁面。';
-  setScheduleEnabled(false);
+  if (!importVersion) openStation('無法讀取內建名冊，請選擇 .json 或 .xlsx 名冊。');
 }
-$('roster-file').addEventListener('change', async event => {
-  const file = event.target.files[0];
-  if (!file) return;
-  try {
-    if (file.size > 10 * 1024 * 1024) throw new Error('名冊請使用10 MB以內的檔案。');
-    const next = file.name.toLowerCase().endsWith('.json') ? validateEmployees(JSON.parse(await file.text())) : readEmployees(await file.arrayBuffer());
-    ++importVersion;
-    reset();
-    employees = next;
-    setScheduleEnabled(true);
-    $('roster-state').textContent = `已載入 ${employees.length} 人；名冊只保留在本頁，重新整理後需重選。`;
-    $('file-state').textContent = '人員名冊已載入，請選擇班表。';
-    $('error').hidden = true;
-  } catch (error) {
-    $('error').hidden = false;
-    $('error').textContent = (error instanceof SyntaxError ? '名冊格式不正確，請選擇正確的 .json 或 .xlsx 名冊。' : error.message) + (employees.length ? ' 原名冊仍保留，請重新選擇。' : '');
-    setCatConfused(true);
-  } finally {event.target.value = '';}
-});
