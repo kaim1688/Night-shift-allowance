@@ -1,4 +1,4 @@
-import {station, greet} from './station.js?v=2.0.0-wind';
+import {station, greet} from './station.js?v=2.0.0-mobile';
 import {buildReports, pageChunks, NIGHT_AMOUNT, NIGHT_TIMES, NIGHT_LABELS, FORM_WORK_TYPES, FORM_NOTES} from './model.mjs';
 import {readSchedules, readEmployees, validateEmployees, createExportWorkbook, serializeExportWorkbook} from './spreadsheet.mjs';
 

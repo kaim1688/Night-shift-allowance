@@ -1,4 +1,4 @@
-import {hangScarf, drawCoast} from './coast.mjs?v=2.0.0-wind';
+import {hangScarf, drawCoast} from './coast.mjs?v=2.0.0-mobile';
 const $ = id => document.getElementById(id);
 const root = document.documentElement;
 const stage = $('cat-station');
@@ -33,19 +33,64 @@ function label(element, text) {
   element.setAttribute('aria-label',text);
 }
 
-// Put the fabric on the painting itself so it shares the day/night crossfade.
-let scarf, currentArt;
+// A native image owns the scenery. Decorative canvas work never replaces it.
+let currentArt;
+const retryArt=$('retry-art');
 function prepareScarf() {
-  if (!running || !currentArt || currentArt.scarf) return;
-  const art=currentArt;
-  art.scarf=true;
-  const image=new Image();
-  image.onload=()=>{
-    if (currentArt!==art) return;
-    scarf=hangScarf(stage.querySelector('.'+art.name),image,portrait.matches);
-  };
-  image.src=art.url;
+  if (!running || currentArt.scarf !== undefined) return;
+  try {
+    currentArt.scarf=hangScarf(currentArt.layer,currentArt.image,portrait.matches);
+  } catch {
+    // A restricted or exhausted canvas must not break the file picker.
+    currentArt.scarf=null;
+  }
 }
+
+function loadPainting(retry=false) {
+  clearTimeout(currentArt?.timer);
+  const name=night?'stars':'sunset';
+  const layer=stage.querySelector('.'+name);
+  const art=currentArt={layer};
+  retryArt.hidden=true;
+  const show=image=>{
+    if (currentArt!==art || art.image) return;
+    clearTimeout(art.timer);
+    art.image=image;
+    layer.replaceChildren(image);
+    stage.dataset.scene=name;
+    retryArt.hidden=true;
+    sync();
+  };
+  const cached=layer.querySelector('img');
+  if (cached?.naturalWidth) return show(cached);
+
+  // Retain the previous theme until its replacement is ready. Never run eyes,
+  // lights or trains by themselves. Keep the file chooser usable throughout.
+  sync();
+  const base='./assets/'+name+(portrait.matches?'-tall':'');
+  const formats=portrait.matches ? ['jpeg','webp'] : ['webp','jpeg'];
+  const suffix=retry?'?retry='+Date.now():'?v=mobile1';
+  function request(index) {
+    const image=new Image();
+    image.alt='';
+    image.fetchPriority='high';
+    image.onload=()=>show(image);
+    // A slow primary may still win while the backup is being fetched.
+    const next=()=>{
+      if (currentArt!==art || art.image) return;
+      image.onerror=null;
+      clearTimeout(art.timer);
+      if (index===0) request(1);
+      else retryArt.hidden=false;
+    };
+    image.onerror=next;
+    art.timer=setTimeout(next,6500);
+    image.src=base+'.'+formats[index]+suffix;
+  }
+  request(0);
+}
+retryArt.onclick=()=>loadPainting(true);
+window.addEventListener('online',()=>{if (!retryArt.hidden) loadPainting(true);});
 
 function setTheme() {
   root.dataset.theme = night ? 'dark' : 'light';
@@ -54,12 +99,7 @@ function setTheme() {
     label(button, night ? '切換夕照' : '切換星夜');
     button.setAttribute('aria-pressed',String(night));
   }
-  const name = night ? 'stars' : 'sunset';
-  const art = './assets/' + name + (portrait.matches ? '-tall' : '') + '.webp';
-  stage.style.setProperty('--'+name, 'url("'+art+'")');
-  currentArt={name,url:art};
-  scarf=null;
-  prepareScarf();
+  loadPainting();
 }
 for (const button of document.querySelectorAll('.theme')) {
   button.addEventListener('click', () => {
@@ -71,8 +111,7 @@ for (const button of document.querySelectorAll('.theme')) {
 }
 portrait.addEventListener('change', () => {
   for(const layer of stage.querySelectorAll('.painting')) layer.replaceChildren();
-  stage.style.removeProperty('--sunset');
-  stage.style.removeProperty('--stars');
+  delete stage.dataset.scene;
   setTheme();
   measure();
 });
@@ -127,7 +166,7 @@ function sync() {
   motion.querySelector('path').setAttribute('d',muted?'M8 5v14l11-7Z':'M8 5v14M16 5v14');
   $('quality-note').textContent = reduced.matches ? '系統已啟用減少動態效果，本站會維持靜態。' : qualityOptions[quality][3];
   document.querySelector('input[value="' + quality + '"]').checked = true;
-  running = !!pen && !muted && visible && inStation && !document.hidden && !dialog.open && !souvenir.open;
+  running = !!currentArt?.image && !!pen && !muted && visible && inStation && !document.hidden && !dialog.open && !souvenir.open;
   stage.classList.toggle('cat-awake',running);
   cancelAnimationFrame(frame);
   if (running) {
@@ -357,6 +396,6 @@ function paint(now) {
   pen.clearRect(0,0,width,height);
   if (time>=nextRide) { ride={start:time,sky:false}; nextRide=time+38; }
   const gust = ride && !ride.sky ? Math.exp(-((time-ride.start-3.8)**2)/1.7) : 0;
-  scarf?.(time,gust);
+  currentArt.scarf?.(time,gust);
   locomotive(); breeze(); lantern();
 }

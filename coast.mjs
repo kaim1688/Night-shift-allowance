@@ -91,7 +91,8 @@ export function hangScarf(parent,image,portrait) {
   const {fabric,behind}=silk(image,art);
   const ctx=surface(w,h);
   ctx.canvas.style.cssText=`position:absolute;left:${100*x/art.w}%;top:${100*y/art.h}%;width:${100*w/art.w}%;height:${100*h/art.h}%`;
-  parent.replaceChildren(ctx.canvas);
+  parent.querySelector('canvas')?.remove();
+  parent.append(ctx.canvas);
   // A travelling wind wave with a fixed root. Each rib rolls in depth around
   // its centreline. Its projected width and reflected light change together.
   return (time,gust)=>{
