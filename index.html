@@ -13,10 +13,10 @@
   <meta property="og:description" content="名冊和班表留在瀏覽器，核對逐日夜班後即可列印或匯出。">
   <meta property="og:image" content="https://kaim1688.github.io/Night-shift-allowance/assets/sunset.webp">
   <link rel="icon" href="./assets/seal.svg">
-  <link rel="stylesheet" href="./style.css?v=2.1.0">
+  <link rel="stylesheet" href="./style.css?v=2.1.1">
   <link rel="stylesheet" href="./station.css?v=2.0.0-mobile">
   <script src="./vendor/xlsx.full.min.js" defer></script>
-  <script type="module" src="./app.js?v=2.1.0"></script>
+  <script type="module" src="./app.js?v=2.1.1"></script>
 </head>
 <body>
   <svg class="icons" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
@@ -85,7 +85,7 @@
         </div>
         <footer class="platform">
           <span><svg><use href="#shield"/></svg><span id="roster-state" role="status">名冊與班表只在本機處理。</span></span>
-          <strong>Ver. 2.1.0</strong>
+          <strong>Ver. 2.1.1</strong>
         </footer>
       </div>
     </section>
@@ -175,7 +175,7 @@
           <details class="rules"><summary>計算與列印說明</summary><ul><li>「夜、$夜、*夜、夜大」每晚共400元。名冊中的副站長預設18:56～次日06:56，售票領班預設18:40～次日06:40；其他人預設18:50～次日06:50，替班可在逐日設定切換。</li><li>以開始上班日期歸入月份；常日班人員替到夜班也會納入。其他班別不計。</li><li>含請假註記或非標準夜班文字會列為待核對，不會直接計算或列印。無班表資料不視為零夜班。</li><li>請依實際出勤核對。列印選擇 A4、直向、縮放 100%，並關閉瀏覽器頁首及頁尾；也可另存 PDF。</li><li>個人表每頁最多 19 筆，月結清冊首頁最多 22 人，超過會自動續頁。勾選套用至列印與匯出，搜尋不會改變勾選。</li></ul></details>
         </section>
       </div>
-      <footer class="desk-footer">三花貓小站 · Ver. 2.1.0<span>員工代號保留前導 0，簽章欄由本人及主管填寫。</span></footer>
+      <footer class="desk-footer">三花貓小站 · Ver. 2.1.1<span>員工代號保留前導 0，簽章欄由本人及主管填寫。</span></footer>
     </section>
     <dialog id="preferences" aria-labelledby="pref-title">
       <div class="dialog-title"><h2 id="pref-title">小站設定</h2><button id="close-settings" aria-label="關閉設定"><svg viewBox="0 0 24 24"><path d="M5 5l14 14M5 19 19 5"/></svg></button></div>

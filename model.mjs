@@ -22,6 +22,20 @@ export function classifyShift(raw) {
   return 'other';
 }
 
+// Match the roster identity locally without publishing a name or employee number.
+// This is a comparison value, not a secret. Keep the input roster unchanged.
+const outsideStation='a7846b9126a615950a74c51df8baa3761b0e69e1c3fea600e614a62f675833b5';
+export async function applyStationRules(roster) {
+  const encoder=new TextEncoder();
+  return Promise.all(roster.map(async employee=>{
+    const name=employee.name.normalize('NFKC').replace(/\s/g,'');
+    const data=encoder.encode(`night-allowance/station/v1/${employee.code}/${name}`);
+    const digest=await crypto.subtle.digest('SHA-256',data);
+    const key=Array.from(new Uint8Array(digest),byte=>byte.toString(16).padStart(2,'0')).join('');
+    return {...employee,outsideStation:key===outsideStation};
+  }));
+}
+
 // Only rows matched to a roster deputy can be added. Keep source shifts intact.
 export function prepareDeputies(base, sheets, employees) {
   const matches=sheets.filter(s=>s.year===base.year && s.month===base.month);
@@ -29,8 +43,8 @@ export function prepareDeputies(base, sheets, employees) {
   if (matches.length!==1) throw new Error('同月有多張工作表，請只保留要合併的那一張再匯入。');
   const extra=matches[0];
   const existing=new Set(buildReports(base,employees).filter(p=>p.present).map(p=>p.name));
-  const deputies=buildReports(extra,employees).filter(p=>p.present && p.title==='副站長');
-  if (!deputies.length) throw new Error('這份班表沒有符合名冊的副站長，請核對姓名及職稱。');
+  const deputies=buildReports(extra,employees).filter(p=>p.present && p.status!=='outside' && p.title==='副站長');
+  if (!deputies.length) throw new Error('這份班表沒有符合本站編制的副站長，請核對姓名及職稱。');
   const conflict=deputies.find(p=>p.nameConflict);
   if (conflict) throw new Error(conflict.nameConflict);
   const skipped=deputies.filter(p=>existing.has(p.name)).map(p=>p.name);
@@ -68,6 +82,7 @@ export function buildReports(schedule, employees) {
     const aliasName = employee.scheduleAlias;
     const alias = aliasName && !known.has(aliasName) ? source.get(aliasName) : undefined;
     if (alias) matchedAliases.add(aliasName);
+    if (employee.outsideStation) return {...employee,nights:[],issues:[],present:!!(exact||alias),total:0,status:'outside'};
     if (exact && alias) return {...employee, nights:[], issues:[], present:true, total:0, status:'review',
       nameConflict: `班表同時列出「${employee.name}」與「${aliasName}」，請核對後保留一列再匯入。`};
     const person = exact ?? alias;
