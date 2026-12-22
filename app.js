@@ -1,12 +1,12 @@
 import {station, greet} from './station.js?v=2.0.0-mobile';
-import {buildReports, classifyShift, prepareDeputies, withDeputies, pageChunks, NIGHT_AMOUNT, NIGHT_TIMES, NIGHT_LABELS, FORM_WORK_TYPES, FORM_NOTES} from './model.mjs?v=2.1.0';
-import {readSchedules, readEmployees, validateEmployees, createExportWorkbook, serializeExportWorkbook} from './spreadsheet.mjs?v=2.1.0';
-import {monthlyRegister, registerWidths, registerWorkbook} from './claim-export.mjs?v=2.1.0';
+import {applyStationRules, buildReports, classifyShift, prepareDeputies, withDeputies, pageChunks, NIGHT_AMOUNT, NIGHT_TIMES, NIGHT_LABELS, FORM_WORK_TYPES, FORM_NOTES} from './model.mjs?v=2.1.1';
+import {readSchedules, readEmployees, validateEmployees, createExportWorkbook, serializeExportWorkbook} from './spreadsheet.mjs?v=2.1.1';
+import {monthlyRegister, registerWidths, registerWorkbook} from './claim-export.mjs?v=2.1.1';
 
 const $ = id => document.getElementById(id);
 const escape = text => String(text).replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 const money = value => value.toLocaleString('zh-TW');
-const statusLabel = {ready:'可列印', none:'無夜班', missing:'無班表資料', review:'待核對', unknown:'未建檔'};
+const statusLabel = {ready:'可列印', none:'無夜班', missing:'無班表資料', outside:'非本站編制', review:'待核對', unknown:'未建檔'};
 let importedSchedules = [], importedFileName = '';
 let baseSchedule=null, deputy=null, deputyVersion=0;
 let employees = [], schedule = null, reports = [], selected = new Set(), activeName = '', importVersion = 0;
@@ -103,7 +103,7 @@ function showPerson(name) {
   if (person.sourceName) $('preview-note').textContent += ` · 班表原名：${person.sourceName}`;
   $('print-person').disabled = person.status !== 'ready';
   $('person-message').hidden = person.status === 'ready';
-  const messages = {none:'這位人員在本月班表沒有夜班，不產生請領表。', missing:'本月班表未列出這位人員，無法判斷夜班，不會產生請領表。', unknown:'名冊沒有這位人員的職稱與代號。請更新人員名冊，再重新匯入名冊與班表。', review:'以下內容無法確定實際夜間出勤，請修正來源班表後重新匯入：'};
+  const messages = {outside:'非本站編制，不列入本站請領。', none:'這位人員在本月班表沒有夜班，不產生請領表。', missing:'本月班表未列出這位人員，無法判斷夜班，不會產生請領表。', unknown:'名冊沒有這位人員的職稱與代號。請更新人員名冊，再重新匯入名冊與班表。', review:'以下內容無法確定實際夜間出勤，請修正來源班表後重新匯入：'};
   $('person-message').innerHTML = escape(person.nameConflict ?? messages[person.status] ?? '') + (person.issues.length ? `<ul class="issue-list">${person.issues.map(item => `<li>${schedule.month}月${item.day}日：${escape(item.shift)}</li>`).join('')}</ul>` : '');
   $('paper-viewport').hidden = person.status !== 'ready';
   $('preview').innerHTML = person.status === 'ready' ? pageChunks(person.nights).map((days,index,array) => `<div class="preview-sheet-box">${formHtml(person,days,index,array.length)}</div>`).join('') : '';
@@ -143,8 +143,9 @@ $('night-roles').addEventListener('change', event => {
 
 function renderPeople() {
   const query = $('search').value.trim();
-  const visible = reports.filter(person => !['none','missing'].includes(person.status) && (person.name.includes(query) || person.code.includes(query)));
-  const excluded = reports.filter(person => ['none','missing'].includes(person.status));
+  const isExcluded = person => ['none','missing','outside'].includes(person.status);
+  const visible = reports.filter(person => !isExcluded(person) && (person.name.includes(query) || person.code.includes(query)));
+  const excluded = reports.filter(isExcluded);
   $('excluded-summary').textContent = `未列入請領的人員（${excluded.length} 人）`;
   $('excluded-people').hidden = !excluded.length;
   $('excluded-list').innerHTML = excluded.map(person => `<p>${escape(person.name)}<span>${statusLabel[person.status]}</span></p>`).join('');
@@ -217,7 +218,7 @@ function refreshReports(preserve=true) {
   $('night-editor').open = false;
   renderPeople();
   const current=preserve ? reports.find(p=>p.name===activeName && p.present) : null;
-  showPerson((current ?? ready[0] ?? incomplete[0] ?? reports[0]).name);
+  showPerson((current ?? ready[0] ?? incomplete[0] ?? reports.find(p=>p.status!=='outside') ?? reports[0]).name);
   $('people-list').scrollTop = 0;
   if (!$('empty').hidden) openDesk();
 }
@@ -226,8 +227,8 @@ function renderDeputies() {
   $('deputy-add').textContent=deputy?'更換副站長班表':'加入副站長班表';
   $('deputy-remove').hidden=$('deputy-check').hidden=!deputy;
   $('deputy-info').textContent=deputy
-    ? `${deputy.file}（${deputy.sheet}）· 已合併 ${deputy.people.length} 人，另有 ${deputy.ignored} 列不在副站長名冊內。`
-    : `可加入 ${schedule.year-1911} 年 ${schedule.month} 月的 Excel，只採用名冊中的副站長。切換月份會解除合併。`;
+    ? `${deputy.file}（${deputy.sheet}）· 已合併 ${deputy.people.length} 人，另有 ${deputy.ignored} 列未列入本站副站長名單。`
+    : `可加入 ${schedule.year-1911} 年 ${schedule.month} 月的 Excel，只採用本站編制的副站長。切換月份會解除合併。`;
   if (!deputy) return;
   $('deputy-days').innerHTML=deputy.people.map((p,i)=>{
     const dates=p.days.filter(d=>classifyShift(d.shift)==='night');
@@ -325,7 +326,8 @@ async function importFile(file, roster) {
     if (!roster && !employees.length) throw new Error('請先載入名冊。');
     const bytes = json ? await file.text() : await file.arrayBuffer();
     if (version !== importVersion) return;
-    const data = roster ? (json ? validateEmployees(JSON.parse(bytes)) : readEmployees(bytes)) : readSchedules(bytes);
+    const data = roster ? await applyStationRules(json ? validateEmployees(JSON.parse(bytes)) : readEmployees(bytes)) : readSchedules(bytes);
+    if (version !== importVersion) return;
     reset();
     $('error').hidden = true;
     if (roster) {
@@ -472,8 +474,9 @@ try {
   const response = await fetch('./employees.json', {cache:'no-store'});
   if (!response.ok) throw new Error();
   const data = await response.json();
+  const roster = Array.isArray(data) && !data.length ? [] : await applyStationRules(validateEmployees(data));
   if (!importVersion) {
-    employees = Array.isArray(data) && !data.length ? [] : validateEmployees(data);
+    employees = roster;
     openStation();
   }
 } catch {

@@ -1,4 +1,4 @@
-import {pageChunks, NIGHT_AMOUNT, NIGHT_TIMES, FORM_NOTES, FORM_WORK_TYPES} from './model.mjs?v=2.1.0';
+import {pageChunks, NIGHT_AMOUNT, NIGHT_TIMES, FORM_NOTES, FORM_WORK_TYPES} from './model.mjs?v=2.1.1';
 
 // Millimetre boundaries shared by the table and the 42mm signature / 32mm title fields.
 const EDGES = [0,12,30,40,52,54,68,90,102,113,134,138,156,160,190];

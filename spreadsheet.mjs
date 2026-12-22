@@ -1,6 +1,6 @@
-import {NIGHT_AMOUNT, NIGHT_TIMES, NIGHT_LABELS} from './model.mjs?v=2.1.0';
-import {appendClaimSheet} from './claim-export.mjs?v=2.1.0';
-export {serializeExportWorkbook} from './claim-export.mjs?v=2.1.0';
+import {NIGHT_AMOUNT, NIGHT_TIMES, NIGHT_LABELS} from './model.mjs?v=2.1.1';
+import {appendClaimSheet} from './claim-export.mjs?v=2.1.1';
+export {serializeExportWorkbook} from './claim-export.mjs?v=2.1.1';
 
 function readWorkbook(data) {
   const bytes = new Uint8Array(data);
