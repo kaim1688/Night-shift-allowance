@@ -17,9 +17,46 @@ export const NIGHT_LABELS = {regular:'一般夜班', ticket:'售票領班夜班'
 
 export function classifyShift(raw) {
   const shift = String(raw).replace(/\s/g, '').replace(/^[*$＄＊]+/, '');
-  if (shift === '夜') return 'night';
+  if (shift === '夜' || shift === '夜大') return 'night';
   if (shift.includes('夜') || shift.includes('公式無有效結果')) return 'review';
   return 'other';
+}
+
+// Only rows matched to a roster deputy can be added. Keep source shifts intact.
+export function prepareDeputies(base, sheets, employees) {
+  const matches=sheets.filter(s=>s.year===base.year && s.month===base.month);
+  if (!matches.length) throw new Error(`找不到 ${base.year-1911} 年 ${base.month} 月的副站長班表。`);
+  if (matches.length!==1) throw new Error('同月有多張工作表，請只保留要合併的那一張再匯入。');
+  const extra=matches[0];
+  const existing=new Set(buildReports(base,employees).filter(p=>p.present).map(p=>p.name));
+  const deputies=buildReports(extra,employees).filter(p=>p.present && p.title==='副站長');
+  if (!deputies.length) throw new Error('這份班表沒有符合名冊的副站長，請核對姓名及職稱。');
+  const conflict=deputies.find(p=>p.nameConflict);
+  if (conflict) throw new Error(conflict.nameConflict);
+  const skipped=deputies.filter(p=>existing.has(p.name)).map(p=>p.name);
+  const people=deputies.filter(p=>!existing.has(p.name)).map(p=>{
+    const source=extra.people.find(row=>row.name===(p.sourceName??p.name));
+    return {...source,rosterName:p.name,days:source.days.map(d=>({...d}))};
+  });
+  if (!people.length) throw new Error('副站長都已在原班表中，沒有重複加入。');
+  return {people,skipped,ignored:extra.people.length-deputies.length,sheet:extra.sheet};
+}
+
+export function withDeputies(base, extra) {
+  if (!extra) return base;
+  const warnings=[...base.warnings];
+  if (extra.skipped.length) warnings.push(`兩表重複，沿用原班表：${extra.skipped.join('、')}。`);
+  for (const p of extra.people) {
+    const omitted=p.days.filter(d=>d.claim===false).map(d=>d.day);
+    if (omitted.length) warnings.push(`${p.rosterName} 不申領：${omitted.join('、')} 日。`);
+  }
+  return {...base,people:[...base.people,...extra.people],warnings};
+}
+
+function dayStatus(item) {
+  if (item.claim===false) return 'other';
+
+  return classifyShift(item.shift);
 }
 
 export function buildReports(schedule, employees) {
@@ -35,9 +72,9 @@ export function buildReports(schedule, employees) {
       nameConflict: `班表同時列出「${employee.name}」與「${aliasName}」，請核對後保留一列再匯入。`};
     const person = exact ?? alias;
     const role = employee.title === '副站長' ? 'deputy' : Object.hasOwn(NIGHT_TIMES, employee.nightRole) ? employee.nightRole : 'regular';
-    const nights = person?.days.filter(item => classifyShift(item.shift) === 'night')
+    const nights = person?.days.filter(item => dayStatus(item) === 'night')
       .map(item => ({...item, role})) ?? [];
-    const issues = person?.days.filter(item => classifyShift(item.shift) === 'review') ?? [];
+    const issues = person?.days.filter(item => dayStatus(item) === 'review') ?? [];
     return {...employee, ...(alias ? {sourceName:aliasName} : {}), nights, issues, present: !!person, total: nights.length * NIGHT_AMOUNT,
       status: !person ? 'missing' : issues.length ? 'review' : nights.length ? 'ready' : 'none'};
   });
@@ -55,3 +92,4 @@ export function pageChunks(nights) {
   for (let i = 0; i < nights.length; i += 19) pages.push(nights.slice(i, i + 19));
   return pages;
 }
+
