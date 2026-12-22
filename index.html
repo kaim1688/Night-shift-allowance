@@ -13,10 +13,10 @@
   <meta property="og:description" content="名冊和班表留在瀏覽器，核對逐日夜班後即可列印或匯出。">
   <meta property="og:image" content="https://kaim1688.github.io/Night-shift-allowance/assets/sunset.webp">
   <link rel="icon" href="./assets/seal.svg">
-  <link rel="stylesheet" href="./style.css?v=2.0.0">
+  <link rel="stylesheet" href="./style.css?v=2.1.0">
   <link rel="stylesheet" href="./station.css?v=2.0.0-mobile">
   <script src="./vendor/xlsx.full.min.js" defer></script>
-  <script type="module" src="./app.js?v=2.0.0-mobile"></script>
+  <script type="module" src="./app.js?v=2.1.0"></script>
 </head>
 <body>
   <svg class="icons" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
@@ -85,7 +85,7 @@
         </div>
         <footer class="platform">
           <span><svg><use href="#shield"/></svg><span id="roster-state" role="status">名冊與班表只在本機處理。</span></span>
-          <strong>Ver. 2.0.0</strong>
+          <strong>Ver. 2.1.0</strong>
         </footer>
       </div>
     </section>
@@ -124,7 +124,29 @@
               <p id="export-status" role="status"></p>
             </div>
           </div>
-          <p id="export-note">Excel 含人員彙總、逐日明細與每人的請領表。列印時可另存 PDF。</p>
+          <p id="export-note">上方 Excel 含人員彙總、逐日明細與每人的請領表。</p>
+          <section id="deputy-panel" aria-labelledby="deputy-title">
+            <div class="register-bar">
+              <div><h3 id="deputy-title">合併副站長班表</h3>
+                <p id="deputy-info"></p>
+              </div>
+              <div class="output-actions">
+                <input type="file" accept=".xlsx" id="deputy-file" hidden>
+                <button id="deputy-remove" hidden>移除副站長班表</button>
+                <button id="deputy-add">加入副站長班表</button>
+              </div>
+            </div>
+            <p id="deputy-status" role="status"></p>
+            <details id="deputy-check" hidden>
+              <summary>核對副站長夜班日期</summary>
+              <p>「夜大」也計入夜班。取消日期勾選後，該晚不列入請領，原始班表不會變更。</p>
+              <div id="deputy-days"></div>
+            </details>
+          </section>
+          <section class="register-bar">
+            <div><h3>全站夜點費請領清冊</h3><p>依勾選名單彙整當月金額，按員工代號排序，保留蓋章欄。</p></div>
+            <button id="register-open" aria-haspopup="dialog" disabled>月結清冊預覽與匯出</button>
+          </section>
           <div id="warnings" class="notice" hidden></div>
           <div class="workspace-grid">
             <aside class="people-panel" aria-labelledby="people-title">
@@ -150,10 +172,10 @@
               <div class="paper-viewport" id="paper-viewport"><div id="preview"></div></div>
             </section>
           </div>
-          <details class="rules"><summary>計算與列印說明</summary><ul><li>「夜、$夜、*夜」每晚共400元。名冊中的副站長預設18:56～次日06:56，售票領班預設18:40～次日06:40；其他人預設18:50～次日06:50，替班可在逐日設定切換。</li><li>以開始上班日期歸入月份；常日班人員替到夜班也會納入。其他班別不計。</li><li>含請假註記或非標準夜班文字會列為待核對，不會直接計算或列印。無班表資料不視為零夜班。</li><li>請依實際出勤核對。列印選擇 A4、直向、縮放 100%，並關閉瀏覽器頁首及頁尾；也可另存 PDF。</li><li>每頁最多 19 筆，超過會自動續頁。勾選套用至列印與匯出，搜尋不會改變勾選。</li></ul></details>
+          <details class="rules"><summary>計算與列印說明</summary><ul><li>「夜、$夜、*夜、夜大」每晚共400元。名冊中的副站長預設18:56～次日06:56，售票領班預設18:40～次日06:40；其他人預設18:50～次日06:50，替班可在逐日設定切換。</li><li>以開始上班日期歸入月份；常日班人員替到夜班也會納入。其他班別不計。</li><li>含請假註記或非標準夜班文字會列為待核對，不會直接計算或列印。無班表資料不視為零夜班。</li><li>請依實際出勤核對。列印選擇 A4、直向、縮放 100%，並關閉瀏覽器頁首及頁尾；也可另存 PDF。</li><li>個人表每頁最多 19 筆，月結清冊首頁最多 22 人，超過會自動續頁。勾選套用至列印與匯出，搜尋不會改變勾選。</li></ul></details>
         </section>
       </div>
-      <footer class="desk-footer">三花貓小站 · Ver. 2.0.0<span>員工代號保留前導 0，簽章欄由本人及主管填寫。</span></footer>
+      <footer class="desk-footer">三花貓小站 · Ver. 2.1.0<span>員工代號保留前導 0，簽章欄由本人及主管填寫。</span></footer>
     </section>
     <dialog id="preferences" aria-labelledby="pref-title">
       <div class="dialog-title"><h2 id="pref-title">小站設定</h2><button id="close-settings" aria-label="關閉設定"><svg viewBox="0 0 24 24"><path d="M5 5l14 14M5 19 19 5"/></svg></button></div>
@@ -183,6 +205,24 @@
     </dialog>
     <div id="drop-hint" hidden></div>
   </main>
+  <dialog id="register-dialog" aria-labelledby="register-title">
+    <div class="register-bar">
+      <div><h3 id="register-title">月結清冊預覽</h3><p id="register-summary"></p></div>
+      <button id="register-close" autofocus>關閉</button>
+    </div>
+    <div id="register-scroll">
+      <p id="register-warning"></p>
+      <div id="register-pages"></div>
+    </div>
+    <div class="register-bar">
+      <label><input id="short-codes" type="checkbox"> 代號首位為 0 時省略一碼</label>
+      <div class="output-actions">
+        <button id="register-print">列印清冊</button>
+        <button id="register-save" class="primary">匯出清冊 Excel</button>
+      </div>
+    </div>
+    <p id="register-status" role="status"></p>
+  </dialog>
   <div id="print-area"></div>
 </body>
 </html>

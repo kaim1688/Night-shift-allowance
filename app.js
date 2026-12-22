@@ -1,12 +1,14 @@
 import {station, greet} from './station.js?v=2.0.0-mobile';
-import {buildReports, pageChunks, NIGHT_AMOUNT, NIGHT_TIMES, NIGHT_LABELS, FORM_WORK_TYPES, FORM_NOTES} from './model.mjs';
-import {readSchedules, readEmployees, validateEmployees, createExportWorkbook, serializeExportWorkbook} from './spreadsheet.mjs';
+import {buildReports, classifyShift, prepareDeputies, withDeputies, pageChunks, NIGHT_AMOUNT, NIGHT_TIMES, NIGHT_LABELS, FORM_WORK_TYPES, FORM_NOTES} from './model.mjs?v=2.1.0';
+import {readSchedules, readEmployees, validateEmployees, createExportWorkbook, serializeExportWorkbook} from './spreadsheet.mjs?v=2.1.0';
+import {monthlyRegister, registerWidths, registerWorkbook} from './claim-export.mjs?v=2.1.0';
 
 const $ = id => document.getElementById(id);
 const escape = text => String(text).replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 const money = value => value.toLocaleString('zh-TW');
 const statusLabel = {ready:'可列印', none:'無夜班', missing:'無班表資料', review:'待核對', unknown:'未建檔'};
 let importedSchedules = [], importedFileName = '';
+let baseSchedule=null, deputy=null, deputyVersion=0;
 let employees = [], schedule = null, reports = [], selected = new Set(), activeName = '', importVersion = 0;
 
 
@@ -56,6 +58,9 @@ function openStation(error = '') {
 }
 
 function reset() {
+  clearDeputies();
+  baseSchedule=null;
+  $('register-dialog').close();
   importedSchedules = [];
   importedFileName = '';
   $('schedule-month').replaceChildren();
@@ -111,6 +116,7 @@ function updateSelection() {
   $('print-button').disabled = !selected.size;
   $('print-button').textContent = `列印已勾選 ${selected.size} 人`;
   $('export-button').disabled = !selected.size;
+  $('register-open').disabled = !selected.size;
   $('export-button').textContent = `匯出 Excel（已勾選 ${selected.size} 人）`;
   $('export-status').textContent = '';
   const picked = reports.filter(person => selected.has(person.name) && person.status === 'ready');
@@ -162,12 +168,40 @@ function printReports(names) {
   window.print();
 }
 
+function clearDeputies() {
+  deputyVersion++;
+  deputy=null;
+  $('deputy-days').replaceChildren();
+  $('deputy-check').open=false;
+  $('deputy-status').textContent='';
+  $('deputy-add').disabled=false;
+}
+
 function showSchedule(data) {
+  clearDeputies();
+  baseSchedule=data;
+  $('search').value='';
+  refreshReports(false);
+  renderDeputies();
+}
+
+function refreshReports(preserve=true) {
   $('print-area').replaceChildren();
-  schedule = data;
+  const previous=new Map(preserve ? reports.map(p=>[p.name,p]) : []);
+  schedule = withDeputies(baseSchedule,deputy);
   reports = buildReports(schedule, employees);
-  selected = new Set(reports.filter(person => person.status === 'ready').map(person => person.name));
-  $('months').hidden = true; $('workspace').hidden = false; $('search').value = '';
+  const next=new Set();
+  for (const p of reports) {
+    if (p.status!=='ready') continue;
+    const old=previous.get(p.name);
+    if (old?.status!=='ready' || selected.has(p.name)) next.add(p.name);
+    if (old) for (const night of p.nights) {
+      const prior=old.nights.find(d=>d.day===night.day);
+      if (prior) night.role=prior.role;
+    }
+  }
+  selected=next;
+  $('months').hidden = true; $('workspace').hidden = false;
   $('period-title').textContent = `${schedule.year-1911} 年 ${schedule.month} 月夜點費`;
   const ready = reports.filter(person => person.status === 'ready');
   const nights = ready.reduce((sum,person) => sum+person.nights.length,0);
@@ -182,10 +216,65 @@ function showSchedule(data) {
   $('excluded-people').open = false;
   $('night-editor').open = false;
   renderPeople();
-  showPerson((ready[0] ?? incomplete[0] ?? reports[0]).name);
+  const current=preserve ? reports.find(p=>p.name===activeName && p.present) : null;
+  showPerson((current ?? ready[0] ?? incomplete[0] ?? reports[0]).name);
   $('people-list').scrollTop = 0;
   if (!$('empty').hidden) openDesk();
 }
+
+function renderDeputies() {
+  $('deputy-add').textContent=deputy?'更換副站長班表':'加入副站長班表';
+  $('deputy-remove').hidden=$('deputy-check').hidden=!deputy;
+  $('deputy-info').textContent=deputy
+    ? `${deputy.file}（${deputy.sheet}）· 已合併 ${deputy.people.length} 人，另有 ${deputy.ignored} 列不在副站長名冊內。`
+    : `可加入 ${schedule.year-1911} 年 ${schedule.month} 月的 Excel，只採用名冊中的副站長。切換月份會解除合併。`;
+  if (!deputy) return;
+  $('deputy-days').innerHTML=deputy.people.map((p,i)=>{
+    const dates=p.days.filter(d=>classifyShift(d.shift)==='night');
+    return `<fieldset><legend>${escape(p.rosterName)} · <span>${dates.length}</span> 次</legend>${dates.map(d=>
+      `<label><input type="checkbox" checked data-row="${i}" data-day="${d.day}">${d.day} 日 ${escape(d.shift)}</label>`).join('') || '沒有可請領的夜班'}</fieldset>`;
+  }).join('');
+}
+
+$('deputy-days').addEventListener('change',event=>{
+  const box=event.target;
+  const person=deputy.people[box.dataset.row];
+  const item=person.days.find(d=>d.day===Number(box.dataset.day));
+  item.claim=box.checked;
+  const group=box.closest('fieldset');
+  group.querySelector('span').textContent=group.querySelectorAll('input:checked').length;
+  refreshReports();
+});
+$('deputy-add').addEventListener('click',()=>$('deputy-file').click());
+$('deputy-remove').addEventListener('click',()=>{
+  clearDeputies();
+  refreshReports();
+  renderDeputies();
+});
+$('deputy-file').addEventListener('change',async event=>{
+  const file=event.target.files[0];
+  event.target.value='';
+  if (!file || !baseSchedule) return;
+  const version=++deputyVersion;
+  $('deputy-add').disabled=true;
+  $('deputy-status').textContent='正在核對年月與副站長名冊…';
+  try {
+    if (!/\.xlsx$/i.test(file.name) || file.size>10*1024*1024) throw new Error('請選擇 10 MB 以內的 .xlsx 檔案。');
+    const bytes=await file.arrayBuffer();
+    if (version!==deputyVersion) return;
+    const extra=prepareDeputies(baseSchedule,readSchedules(bytes),employees);
+    $('register-dialog').close();
+    deputy={...extra,file:file.name};
+    $('deputy-status').textContent='';
+    $('deputy-check').open=true;
+    refreshReports();
+    renderDeputies();
+  } catch (error) {
+    if (version===deputyVersion) $('deputy-status').textContent=error.message+' 原有結算已保留。';
+  } finally {
+    if (version===deputyVersion) $('deputy-add').disabled=false;
+  }
+});
 
 $('schedule-month').addEventListener('change', event => {
   const data = importedSchedules[event.target.value];
@@ -290,15 +379,80 @@ $('select-all').addEventListener('click', () => {selected = new Set(reports.filt
 $('clear-all').addEventListener('click', () => {selected.clear();renderPeople();});
 $('print-button').addEventListener('click', () => printReports(selected));
 $('print-person').addEventListener('click', () => printReports(new Set([activeName])));
+function downloadWorkbook(workbook,filename) {
+    const url=URL.createObjectURL(new Blob([serializeExportWorkbook(workbook)],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}));
+    const link=document.createElement('a');
+    link.href=url;link.download=filename;
+    document.body.append(link);link.click();link.remove();
+    setTimeout(()=>URL.revokeObjectURL(url),1000);
+}
+
+let registerPages=[];
+const registerDialog=$('register-dialog');
+function previewRegister() {
+  registerPages=monthlyRegister(schedule,reports,selected,$('short-codes').checked);
+  const columns=registerWidths.map(w=>`<col style="width:${w}mm">`).join('');
+  $('register-pages').innerHTML=registerPages.map((rows,index)=>{
+    const body=rows.map(({height,cells})=>`<tr style="height:${height}pt">${cells.map(({style,span,down,value,title})=>{
+      const content=title ? title.map((part,i)=>i%2?escape(part):`<u>${escape(part)}</u>`).join('') : escape(value);
+      return `<td class="${style}" colspan="${span}" rowspan="${down}">${content}</td>`;
+    }).join('')}</tr>`).join('');
+    return `<div class="preview-sheet-box"><article class="sheet register-sheet" aria-label="第 ${index+1} 頁"><table><colgroup>${columns}</colgroup>${body}</table></article></div>`;
+  }).join('');
+  $('register-title').textContent=`${schedule.year-1911} 年 ${schedule.month} 月夜點費請領清冊`;
+  $('register-summary').textContent=`${$('selection-summary').textContent} · A4 直向 ${registerPages.length} 頁`;
+  const missing=reports.filter(p=>p.status==='missing').length;
+  const unchecked=reports.filter(p=>p.status==='ready' && !selected.has(p.name)).length;
+  $('register-warning').textContent=[unchecked && `${unchecked} 人未勾選。`,missing && `${missing} 人無班表資料。`,$('warnings').textContent].filter(Boolean).join(' ');
+  $('register-status').textContent='';
+  sizeRegister();
+}
+function sizeRegister() {
+  const scale=Math.min(1,$('register-pages').clientWidth/(210*96/25.4));
+  for (const box of $('register-pages').children) {
+    box.style.height=`${297*96/25.4*scale}px`;
+    box.firstElementChild.style.transform=`scale(${scale})`;
+  }
+}
+new ResizeObserver(sizeRegister).observe($('register-pages'));
+$('register-open').addEventListener('click',()=>{
+  registerDialog.showModal();
+  previewRegister();
+  $('register-scroll').scrollTop=0;
+});
+$('short-codes').addEventListener('change',previewRegister);
+$('register-close').addEventListener('click',()=>registerDialog.close());
+registerDialog.addEventListener('close',()=>{
+  registerPages=[];
+  $('register-pages').replaceChildren();
+  $('register-warning').textContent='';
+});
+$('register-save').addEventListener('click',()=>{
+  try {
+    downloadWorkbook(registerWorkbook(registerPages),`${schedule.year-1911}年${schedule.month}月竹南站夜點費請領清冊_${selected.size}人.xlsx`);
+    $('register-status').textContent='清冊已送出下載。請在 Excel 直接列印使用中的工作表。';
+  } catch {
+    $('register-status').textContent='匯出未完成，請再試一次，或按「列印清冊」另存 PDF。';
+  }
+});
+function prepareRegisterPrint() {
+  $('print-area').replaceChildren(...Array.from($('register-pages').querySelectorAll('.sheet'),sheet=>sheet.cloneNode(true)));
+  registerDialog.close();
+  document.title=$('register-title').textContent;
+}
+window.addEventListener('beforeprint',()=>{
+  if (registerDialog.open) prepareRegisterPrint();
+});
+$('register-print').addEventListener('click',()=>{
+  prepareRegisterPrint();
+  window.print();
+});
+
 $('export-button').addEventListener('click', () => {
   if (!schedule || !selected.size) return;
   try {
     const workbook = createExportWorkbook(schedule, reports, selected);
-    const url=URL.createObjectURL(new Blob([serializeExportWorkbook(workbook)],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}));
-    const link=document.createElement('a');
-    link.href=url;link.download=`${schedule.year-1911}年${schedule.month}月夜點費_已勾選${selected.size}人.xlsx`;
-    document.body.append(link);link.click();link.remove();
-    setTimeout(()=>URL.revokeObjectURL(url),1000);
+    downloadWorkbook(workbook,`${schedule.year-1911}年${schedule.month}月夜點費_已勾選${selected.size}人.xlsx`);
     $('export-status').textContent = `已匯出 ${selected.size} 人的請領表、彙總與逐日明細（含目前替班設定）。`;
   } catch {
     $('export-status').textContent = '匯出未完成，請再試一次，或使用列印另存 PDF。';

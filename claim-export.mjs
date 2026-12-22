@@ -1,4 +1,4 @@
-import {pageChunks, NIGHT_AMOUNT, NIGHT_TIMES, FORM_NOTES, FORM_WORK_TYPES} from './model.mjs';
+import {pageChunks, NIGHT_AMOUNT, NIGHT_TIMES, FORM_NOTES, FORM_WORK_TYPES} from './model.mjs?v=2.1.0';
 
 // Millimetre boundaries shared by the table and the 42mm signature / 32mm title fields.
 const EDGES = [0,12,30,40,52,54,68,90,102,113,134,138,156,160,190];
@@ -54,10 +54,90 @@ export function appendClaimSheet(workbook, schedule, person) {
   workbook.Workbook.Names.push({Name:'_xlnm.Print_Area',Sheet:workbook.SheetNames.length-1,Ref:`'${name.replace(/'/g,"''")}'!$A$1:$N$${pages.length*34}`});
 }
 
+// Monthly register. The preview and Excel use the same rows, spans and dimensions.
+export const registerWidths = [17,27,22,22,14.5,14.5,14.5,14.5,14.5,29.5];
+export function monthlyRegister(schedule, reports, selected, shortCodes=false) {
+  const people=reports.filter(p=>p.status==='ready' && selected.has(p.name))
+    .sort((a,b)=>a.code.localeCompare(b.code));
+  if (!people.length) throw new Error('請先勾選可列印的人員。');
+  const pages=[];
+  let page;
+  function startPage() {
+    page=[];
+    pages.push(page);
+  }
+  const cell=(col,value,style='registerCell',span=1,down=1)=>({col,value,style,span,down});
+  const row=(height,...cells)=>page.push({height,cells});
+  startPage();
+  const title=[`　${schedule.year-1911}　`,'年',`　${schedule.month}　`,'月','　竹南站　　 （單位）','夜點費請領清冊'];
+  row(32,{...cell(0,title.join(''),'registerTitle',10),title});
+  row(50,...['夜間工\n作班別\n(請填寫\n代號)','職稱','員工代號','姓名'].map((v,i)=>cell(i,v,'registerHead',1,2)),
+    cell(4,'基本時段\n(22時至次日6時)\n250 元','registerRate',2),
+    cell(6,'加發時段\n(24時至次日4時)\n加發150元','registerRate',2),
+    cell(8,'合計\n金額','registerHead',1,2),cell(9,'請領者蓋章','registerHead',1,2));
+  row(27,...['＿次','＿元','＿次','＿元'].map((v,i)=>cell(i+4,v,'registerHead')));
+  let count=0;
+  for (const person of people) {
+    if (count===(pages.length===1?22:26)) {
+      startPage();
+      count=0;
+    }
+    const n=person.nights.length;
+    const code=shortCodes ? person.code.replace(/^0/,'') : person.code;
+    row(28.25,...[1,person.title,code,person.name,n,n*250,n,n*(NIGHT_AMOUNT-250),person.total,'']
+      .map((v,i)=>cell(i,v)));
+    count++;
+  }
+  // Keep all five sign-offs and all four notes together on the final page.
+  if (count>(pages.length===1?13:17)) startPage();
+  row(20,cell(0,'工作班別代號：1','registerText',10));
+  row(21,cell(0,FORM_WORK_TYPES.map((s,i)=>`${i+1}. ${s}`).join(' '),'registerTypes',10));
+  row(36,cell(0,'　經辦：','registerText',3),cell(3,'直接主管：','registerText',7));
+  row(35,cell(0,'　人事人員：','registerText',3),cell(3,'總務人員：','registerText',4),cell(7,'單位主管：','registerText',3));
+  row(12,cell(0,'','registerText',10));
+  row(154,cell(0,'註：\n'+FORM_NOTES.map((s,i)=>`${i+1}. ${s}`).join('\n\n'),'registerNotes',10));
+  return pages;
+}
+
+export function registerWorkbook(pages) {
+  const sheet={'!merges':[],'!rows':[],'!claimStyles':{},'!registerBreaks':[],
+    // Calibrated against Excel A4 output, including the 98% print scale.
+    '!cols':registerWidths.map(mm=>({width:mm*96/25.4/7.4})),
+    '!registerTitle':pages[0][0].cells[0].title,
+    '!margins':{left:8/25.4,right:8/25.4,top:17/25.4,bottom:12/25.4,header:0,footer:0}};
+  let r=0;
+  for (const page of pages) {
+    if (r) sheet['!registerBreaks'].push(r);
+    for (const {height,cells} of page) {
+      sheet['!rows'][r]={hpt:height};
+      for (const {col,value,span,down,style} of cells) {
+        const address=XLSX.utils.encode_cell({r,c:col});
+        sheet[address]={t:typeof value==='number'?'n':'s',v:value};
+        sheet['!claimStyles'][address]=style;
+        if (span>1 || down>1) {
+          sheet['!merges'].push({s:{r,c:col},e:{r:r+down-1,c:col+span-1}});
+          for (let y=r;y<r+down;y++) for (let x=col;x<col+span;x++) {
+            const key=XLSX.utils.encode_cell({r:y,c:x});
+            sheet[key]??={t:'s',v:''};
+            sheet['!claimStyles'][key]=style;
+          }
+        }
+      }
+      r++;
+    }
+  }
+  sheet['!ref']=`A1:J${r}`;
+  const workbook=XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(workbook,sheet,'夜點費請領清冊');
+  workbook.Workbook={Names:[{Name:'_xlnm.Print_Area',Sheet:0,Ref:`'夜點費請領清冊'!$A$1:$J$${r}`}]};
+  return workbook;
+}
+
 // SheetJS CE builds the workbook; its bundled ZIP API adds the native Excel form styles and page setup.
 // See https://github.com/SheetJS/js-cfb for the supported ZIP read/write interface.
 export function serializeExportWorkbook(workbook) {
-  const zip=XLSX.CFB.read(new Uint8Array(XLSX.write(workbook,{bookType:'xlsx',type:'array'})),{type:'buffer'});
+  const bookSST=!!workbook.Sheets[workbook.SheetNames[0]]['!registerTitle'];
+  const zip=XLSX.CFB.read(new Uint8Array(XLSX.write(workbook,{bookType:'xlsx',type:'array',bookSST})),{type:'buffer'});
   const read=path=>new TextDecoder().decode(XLSX.CFB.find(zip,path).content);
   const write=(path,content)=>XLSX.CFB.utils.cfb_add(zip,path,new TextEncoder().encode(content));
   let styles=read('/xl/styles.xml');
@@ -71,7 +151,7 @@ export function serializeExportWorkbook(workbook) {
     styles=styles.replace(match[0],`<${tag} count="${first+items.length}">${match[2]}${items.join('')}</${tag}>`);
     return first;
   }
-  const font=extend('fonts',[10,11,12,17].map(size=>`<font><sz val="${size}"/><name val="標楷體"/><family val="3"/><charset val="136"/></font>`).concat('<font><sz val="10"/><name val="Microsoft JhengHei"/><family val="2"/></font>'));
+  const font=extend('fonts',[10,11,12,17,9.5].map(size=>`<font><sz val="${size}"/><name val="標楷體"/><family val="3"/><charset val="136"/></font>`).concat('<font><sz val="10"/><name val="Microsoft JhengHei"/><family val="2"/></font>'));
   const edge='<color rgb="FF000000"/>';
   const border=extend('borders',[
     `<border><left style="thin">${edge}</left><right style="thin">${edge}</right><top style="thin">${edge}</top><bottom style="thin">${edge}</bottom><diagonal/></border>`,
@@ -82,10 +162,15 @@ export function serializeExportWorkbook(workbook) {
   const format=`<numFmt numFmtId="${moneyFormat}" formatCode="#,##0&quot;元&quot;"/>`;
   if (numFormats) styles=styles.replace(numFormats[0],`<numFmts count="${Number(numFormats[1])+1}">${numFormats[2]}${format}</numFmts>`);
   else styles=styles.replace('<fonts',`<numFmts count="1">${format}</numFmts><fonts`);
-  const definitions={title:[3,0,'center','center'],unitLabel:[1,0,'left','center'],unitValue:[2,2,'center','center'],
-    identity:[1,0,'left','center'],signature:[1,2,'left','center'],identityValue:[1,2,'center','center'],code:[4,2,'center','center'],
+  const definitions={
+    registerTitle:[3,0,'center','center'],registerHead:[1,1,'center','center'],
+    registerRate:[4,1,'center','center'],registerCell:[2,1,'center','center'],
+    registerText:[1,0,'left','center'],
+    registerTypes:[4,0,'left','center'],registerNotes:[1,1,'left','center'],
+    title:[3,0,'center','center'],unitLabel:[1,0,'left','center'],unitValue:[2,2,'center','center'],
+    identity:[1,0,'left','center'],signature:[1,2,'left','center'],identityValue:[1,2,'center','center'],code:[5,2,'center','center'],
     header:[1,1,'center','center'],smallHeader:[0,1,'center','center'],cell:[1,1,'center','center'],
-    time:[4,1,'center','center'],endTime:[4,1,'left','center'],workType:[0,1,'left','top'],
+    time:[5,1,'center','center'],endTime:[5,1,'left','center'],workType:[0,1,'left','top'],
     totalLabel:[1,1,'right','center'],totalMoney:[1,1,'right','center',true],notes:[0,0,'left','top'],continuation:[0,0,'right','center']};
   const names=Object.keys(definitions);
   const firstStyle=extend('cellXfs',Object.values(definitions).map(([f,b,h,v,money])=>
@@ -99,6 +184,20 @@ export function serializeExportWorkbook(workbook) {
       const style=sheet['!claimStyles'][address];
       return style?`<c r="${address}"${attributes.replace(/ s="\d+"/,'')} s="${firstStyle+names.indexOf(style)}">`:tag;
     });
+    if (sheet['!registerBreaks']) {
+      // Excel ignores manual breaks in Fit To mode. Use a fixed scale for the register.
+      const rows=sheet['!registerBreaks'];
+      const breaks=rows.map(id=>`<brk id="${id}" min="0" max="16383" man="1"/>`).join('');
+      const runs=sheet['!registerTitle'].map((part,i)=>
+        `<r><rPr><rFont val="標楷體"/><sz val="17"/><u val="${i%2?'none':'single'}"/></rPr><t xml:space="preserve">${part}</t></r>`).join('');
+      const strings='/xl/sharedStrings.xml';
+      write(strings,read(strings).replace(/<si><t[^>]*>[^<]*<\/t><\/si>/,`<si>${runs}</si>`));
+      xml=xml.replace(/<sheetView /,'<sheetView showGridLines="0" ')
+        .replace(/(<pageMargins[^>]*\/>)/,`<printOptions horizontalCentered="1"/>$1<pageSetup paperSize="9" orientation="portrait" scale="98"/>`+
+          (rows.length?`<rowBreaks count="${rows.length}" manualBreakCount="${rows.length}">${breaks}</rowBreaks>`:''));
+      write(path,xml);
+      return;
+    }
     xml=xml.replace(/(<worksheet[^>]*>)/,'$1<sheetPr><pageSetUpPr fitToPage="1"/></sheetPr>')
       .replace(/<sheetView /,'<sheetView showGridLines="0" ');
     const breaks=Array.from({length:sheet['!claimPages']-1},(_,i)=>`<brk id="${(i+1)*34}" min="0" max="16383" man="1"/>`).join('');
